@@ -1,6 +1,6 @@
 # 飞书金蝶联通项目
 
-当前版本采用 Java 21、Spring Boot 和内存模拟接口。模拟记录随服务退出清空。真实接口适配器已预留，企业联调前使用默认的 `mock` 配置。
+当前版本采用 Java 21 和 Spring Boot。Mock 默认写入工作目录的 data/mock 文件数据库，重启时请使用相同工作目录。真实接口适配器已预留，企业联调前使用默认的 `mock` 配置。
 
 ## 团队开发入口
 
@@ -38,3 +38,39 @@ java -jar target/integration-0.1.0.jar
 ```
 
 脚本依次调用四个公共模拟接口，返回 `SAVED` 和模拟单号。业务入口由各负责人继续扩展。请求格式、其他三组样例及错误码见 [BCD 联调交接说明](BCD联调交接说明.docx)。
+
+
+## 单次事件联调（人员 A）
+
+启动服务后，在仓库根目录的 PowerShell 运行：
+
+```powershell
+$sample = (Get-Content -Raw -Encoding utf8 examples/approvals.json | ConvertFrom-Json).EXPENSE
+$body = [Text.Encoding]::UTF8.GetBytes(($sample | ConvertTo-Json -Depth 10))
+Invoke-RestMethod http://127.0.0.1:8080/mock/sync/events -Method Post -ContentType application/json -Body $body
+Invoke-RestMethod "http://127.0.0.1:8080/mock/sync/$($sample.instanceId)"
+```
+
+单次 POST 自动登记、按类型路由并记录结果。费用报销使用样例字段创建模拟单据，正式费用校验和金蝶字段映射由 B 补充。其他业务接入相应服务后返回 AWAITING_MODULE，待负责人完成业务规则。原 /mock/events 和 /mock/documents 仍可单独调试，手动建单与自动联调是两个独立入口。Word 文档描述的是早期单接口演示，当前版本的运行方式与持久化以本页为准。
+
+|syncStatus|含义|
+|---|---|
+|SAVED|已创建或按审批编号确认已有单据|
+|SKIPPED|拒绝或撤销，未创建单据|
+|REVIEW_REQUIRED|已有单据后收到拒绝、撤销或变更字段，需要人工核实|
+|UNKNOWN|模拟建单成功但响应丢失，重新提交同一审批将先查单|
+|AWAITING_MODULE|已路由，等待业务模块补充规则|
+
+在新审批的 POST URL 末尾加上 `?simulateLostResponse=true` 可模拟响应丢失。使用普通 POST 重放同一请求，即可查回单号。重复投递使用相同 instanceId，不同审批使用不同编号。
+
+## 使用 MySQL 测试库
+
+准备一个独立的 MySQL 8 测试数据库及具有该库建表、查询和写入权限的账号。设置 MYSQL_URL、MYSQL_USER、MYSQL_PASSWORD 环境变量，再运行：
+
+```powershell
+java -jar target/integration-0.1.0.jar --spring.profiles.active=mysql
+```
+
+MYSQL_URL 示例为 `jdbc:mysql://localhost:3306/integration_mock`。表结构在 src/main/resources/schema.sql。配置文件只读取环境变量。使用 MySQL 也仍然调用模拟飞书和金蝶。
+
+构建后运行 `python examples/verify_sync.py` 可验证六类分发、并发重复事件、拒绝、撤销、丢失响应及重启查询。默认使用临时文件库。GitHub Actions 使用独立 MySQL 服务运行相同验收脚本。

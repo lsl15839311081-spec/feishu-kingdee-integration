@@ -1,44 +1,72 @@
 package cn.team.integration;
 
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import java.util.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import cn.team.integration.Models.*;
 
 @Service
 @ConditionalOnProperty(name="integration.mode", havingValue="mock")
 class MockClients implements FeishuClient, KingdeeClient {
-    private final ConcurrentHashMap<String, Approval> approvals = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, Document> documents = new ConcurrentHashMap<>();
+    private final JdbcTemplate db;
+    private final ObjectMapper json;
+    MockClients(JdbcTemplate db, ObjectMapper json) {
+        this.db = db;
+        this.json = json;
+    }
 
-    Approval trigger(Approval approval) {
-        if (approval == null || blank(approval.instanceId()) || approval.businessType() == null ||
-                approval.status() == null || blank(approval.applicantId()) || approval.fields() == null)
+    static void validate(Approval a) {
+        if (a == null || invalid(a.instanceId()) || a.businessType() == null || a.status() == null ||
+                invalid(a.applicantId()) || a.fields() == null) throw new IllegalArgumentException();
+    }
+
+    Approval trigger(Approval a) {
+        validate(a);
+        String payload = encode(a);
+        db.update("INSERT INTO mock_approval(instance_id,payload) VALUES(?,?) ON DUPLICATE KEY UPDATE payload=?",
+                a.instanceId(), payload, payload);
+        return a;
+    }
+
+    public Approval getApproval(String id) {
+        return read("SELECT payload FROM mock_approval WHERE instance_id=?", id, Approval.class).orElseThrow();
+    }
+
+    public Document save(DocumentRequest request) { return insert(request, null); }
+
+    public Document saveForApproval(DocumentRequest request) { return insert(request, request.instanceId()); }
+
+    public Optional<Document> findByApproval(String id) {
+        return read("SELECT payload FROM mock_document WHERE external_ref=?", id, Document.class);
+    }
+
+    private Document insert(DocumentRequest request, String ref) {
+        if (request == null || invalid(request.instanceId()) || request.businessType()==null || request.fields()==null)
             throw new IllegalArgumentException();
-        approvals.put(approval.instanceId(), approval);
-        return approval;
+        var doc = new Document("MOCK-" + UUID.randomUUID(), request, "SAVED");
+        db.update("INSERT INTO mock_document(document_no,external_ref,payload) VALUES(?,?,?)",
+                doc.documentNo(), ref, encode(doc));
+        return doc;
     }
 
-    public Approval getApproval(String instanceId) {
-        return required(approvals.get(instanceId));
+    public Document getDocument(String no) {
+        return read("SELECT payload FROM mock_document WHERE document_no=?", no, Document.class).orElseThrow();
     }
 
-    public Document save(DocumentRequest request) {
-        if (request == null || blank(request.instanceId()) || request.businessType() == null || request.fields() == null)
-            throw new IllegalArgumentException();
-        var document = new Document("MOCK-" + UUID.randomUUID(), request, "SAVED");
-        documents.put(document.documentNo(), document);
-        return document;
+    private <T> Optional<T> read(String sql, String key, Class<T> type) {
+        return db.query(sql, (rs,n) -> {
+            try { return json.readValue(rs.getString(1), type); }
+            catch (JsonProcessingException e) { throw new IllegalStateException("Invalid stored JSON", e); }
+        }, key).stream().findFirst();
     }
 
-    public Document getDocument(String documentNo) {
-        return required(documents.get(documentNo));
+    private String encode(Object value) {
+        try { return json.writeValueAsString(value); }
+        catch (JsonProcessingException e) { throw new IllegalArgumentException(e); }
     }
 
-    private static boolean blank(String value) { return value == null || value.isBlank(); }
-    private static <T> T required(T value) {
-        if (value == null) throw new java.util.NoSuchElementException();
-        return value;
-    }
+    private static boolean invalid(String s) { return s == null || s.isBlank() || s.length() > 128; }
 }

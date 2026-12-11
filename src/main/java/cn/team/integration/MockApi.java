@@ -12,7 +12,15 @@ import cn.team.integration.Models.*;
 @ConditionalOnProperty(name="integration.mode", havingValue="mock")
 class MockApi {
     private final MockClients mock;
-    MockApi(MockClients mock) { this.mock = mock; }
+    private final ApprovalSync sync;
+    MockApi(MockClients mock, ApprovalSync sync) { this.mock = mock; this.sync = sync; }
+    @PostMapping("/sync/events")
+    ApprovalSync.Result dispatch(@RequestBody Approval input,
+            @RequestParam(defaultValue="false") boolean simulateLostResponse) {
+        return sync.receive(input, simulateLostResponse);
+    }
+    @GetMapping("/sync/{id}")
+    ApprovalSync.Result syncResult(@PathVariable String id) { return sync.result(id); }
     @PostMapping("/events")
     Approval trigger(@RequestBody Approval input) { return mock.trigger(input); }
     @GetMapping("/approvals/{id}")
@@ -32,3 +40,4 @@ class MockApi {
         return ResponseEntity.status(404).body(new ErrorBody("NOT_FOUND", "Unknown mock record"));
     }
 }
+
