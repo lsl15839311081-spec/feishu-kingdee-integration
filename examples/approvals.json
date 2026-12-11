@@ -1,0 +1,64 @@
+{
+  "EXPENSE": {
+    "instanceId": "FS-EXPENSE-001",
+    "businessType": "EXPENSE",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "amount": 1200,
+      "currency": "CNY",
+      "expenseType": "TRAVEL"
+    }
+  },
+  "PAYMENT": {
+    "instanceId": "FS-PAYMENT-001",
+    "businessType": "PAYMENT",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "amount": 800,
+      "supplierCode": "SUP001"
+    }
+  },
+  "PROCUREMENT": {
+    "instanceId": "FS-PROCUREMENT-001",
+    "businessType": "PROCUREMENT",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "materialCode": "MAT001",
+      "quantity": 5
+    }
+  },
+  "INVENTORY": {
+    "instanceId": "FS-INVENTORY-001",
+    "businessType": "INVENTORY",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "materialCode": "MAT001",
+      "quantity": 3,
+      "direction": "IN"
+    }
+  },
+  "ASSET": {
+    "instanceId": "FS-ASSET-001",
+    "businessType": "ASSET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "assetName": "Laptop",
+      "quantity": 1
+    }
+  },
+  "BUDGET": {
+    "instanceId": "FS-BUDGET-001",
+    "businessType": "BUDGET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "projectCode": "PRJ001",
+      "requestedAmount": 5000
+    }
+  }
+}
