@@ -1,5 +1,6 @@
 name: MySQL mock integration
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -32,4 +33,5 @@ jobs:
           MYSQL_URL: jdbc:mysql://127.0.0.1:3306/integration_mock?allowPublicKeyRetrieval=true&sslMode=DISABLED
           MYSQL_USER: integration
           MYSQL_PASSWORD: ci-only
+
 
