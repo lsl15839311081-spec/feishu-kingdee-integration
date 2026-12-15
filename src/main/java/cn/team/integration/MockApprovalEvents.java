@@ -1,8 +1,7 @@
 package cn.team.integration;
 
 import cn.team.integration.Models.Approval;
-import cn.team.integration.Models.Business;
-import cn.team.integration.Models.DocumentRequest;
+import cn.team.integration.business.finance.FinanceMockDocuments;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,10 +11,12 @@ import org.springframework.transaction.annotation.Transactional;
 class MockApprovalEvents {
     private final ApprovalSync sync;
     private final MockClients mock;
+    private final FinanceMockDocuments finance;
 
-    MockApprovalEvents(ApprovalSync sync, MockClients mock) {
+    MockApprovalEvents(ApprovalSync sync, MockClients mock, FinanceMockDocuments finance) {
         this.sync = sync;
         this.mock = mock;
+        this.finance = finance;
     }
 
     @Transactional
@@ -23,15 +24,9 @@ class MockApprovalEvents {
         sync.lock(approval);
         mock.trigger(approval);
         boolean loseResponse = simulateLostResponse && mock.findByApproval(approval.instanceId()).isEmpty();
-        var result = sync.processLocked(approval, this::mapExpense);
+        var result = sync.processLocked(approval, finance::mapForSync);
         if (loseResponse && "SAVED".equals(result.syncStatus()))
             return sync.update(approval, "UNKNOWN", null);
         return result;
-    }
-
-    private DocumentRequest mapExpense(Approval approval) {
-        return approval.businessType() == Business.EXPENSE
-                ? new DocumentRequest(approval.instanceId(), approval.businessType(), approval.fields())
-                : null;
     }
 }
