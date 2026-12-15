@@ -1,48 +1,44 @@
 # 飞书金蝶联通项目
 
-当前版本采用 Java 21 和 Spring Boot。Mock 默认写入工作目录的 data/mock 文件数据库，重启时请使用相同工作目录。真实接口适配器已预留，企业联调前使用默认的 `mock` 配置。
+本项目为茹翼航空对接飞书通用版和金蝶 AI 星空。员工在飞书填写和审批业务申请。集成服务获取审批结果，将数据交给对应模块校验和转换，再调用金蝶并记录处理结果。网页管理端计划提供同步记录查询、单据核对和异常排查。
 
-## 团队开发入口
+## 系统结构
 
-|人员|负责范围|代码入口|开发分支|
-|---|---|---|---|
-|A|应用启动、接口契约、公共 DTO、两端 Mock、真实接口预留|[公共集成层](src/main/java/cn/team/integration)|main（集成）|
-|B|费用报销、支付申请、发票查重|[FinanceService](src/main/java/cn/team/integration/business/finance/FinanceService.java)|dev/finance|
-|C|采购、物料及出入库|[SupplyService](src/main/java/cn/team/integration/business/supply/SupplyService.java)|dev/supply|
-|D|固定资产申请、预算查询与校验|[AssetsService](src/main/java/cn/team/integration/business/assets/AssetsService.java)|dev/assets-budget|
+| 链路 | 目标 | 当前状态 |
+|---|---|---|
+| 飞书审批 → 飞书机器人应用 → 中间服务 → 金蝶 | 审批通过后按业务规则创建或处理金蝶单据，记录审批编号、单号和状态 | 已验证费用报销的模拟审批到模拟建单。公共同步服务与 Mock 登记分开，真实事件接收及金蝶调用需在测试环境接通 |
+| 金蝶物料 → 中间服务 → 飞书多维表格 → 审批选项 | 在飞书填单时提供来自金蝶的物料选项 | 已定义物料读取和多维表格更新接口。真实查询、写表、更新频率及审批选项联动待验证 |
+| 同步记录 → 网页管理端 | 按审批编号查询结果，在异常时定位问题 | 后端已支持按审批编号查询。网页列表、详情及角色权限待开发 |
 
-三个业务入口均已接入 `FeishuClient`。调用 `loadApproval(instanceId)` 可读取所属模块的审批。使用 [模拟数据](examples/approvals.json) 中的业务字段编写校验和映射。需要建单时注入 `KingdeeClient`，由业务模块决定何时调用 `save`。缺少公共接口时在 Pull Request 中说明所需字段和返回样例，由 A 统一调整。
+部署按甲方提供的无需公网入站方案验证。事件接收方式以参考代码和测试环境为准。金蝶的物料同步与库存、预算余额查询是不同的需求。余额展示及提交前校验需分别验证。
 
-## 在 GitHub 上协作
+## 分工与协作
 
-1. 接受仓库协作者邀请，打开 Code，在分支下拉框选择自己对应的开发分支。
-2. 进入自己的代码目录，点击铅笔编辑，或用 Add file 新建 Java 文件，提交到当前开发分支。
-3. 从 Pull requests → New pull request 发起合并，base 选 `main`，compare 选自己的分支。写明业务场景、修改内容和测试结果。
-4. A 审查并合并。下一轮开发前，将最新 `main` 合并到自己的开发分支。
+| 负责人 | 范围 | 分支 |
+|---|---|---|
+| A · 公共集成 | 飞书和金蝶公共接入、事件分发、物料同步接口、状态记录、重复推送防护、网页管理端和两端联调 | `main` 为集成分支 |
+| B · 财务 | 费用报销、支付申请、发票查重与财务字段映射 | `dev/finance` |
+| C · 采购与库存 | 采购申请、物料与库存查询口径、领料及退料出入库和字段映射 | `dev/supply` |
+| D · 资产与预算 | 固定资产领用、变更和处置，以及预算查询、联动校验和字段映射 | `dev/assets-budget` |
 
-## 本地运行
+B、C、D 分别收集并核对本模块的脱敏样单、字段编码、业务规则和预期结果。开发前同步最新 `main`，在各自分支开发和自测，然后向 `main` 提交 Pull Request。需要公共接口支持时，请在 PR 中注明调用时点、输入、预期输出和异常样例。
 
-在安装 JDK 21 和 Maven 的环境，从仓库根目录运行：
+## 公共接口
+
+- `FeishuClient` 读取审批详情。实际事件入口取得审批后，可将审批对象和业务映射交给 `ApprovalSync.receive`。当前 HTTP 入口 `/mock/sync/events` 专用于模拟测试。
+- `KingdeeClient` 提供单据保存和查询。建单请求可携带目标表单标识、单据子类型和明细行。已有模拟样例继续支持原有字段结构。真实标识、明细结构及提交或变更操作以实际账套为准。
+- `KingdeeMaterialReader` 按组织分页读取物料，`FeishuMaterialOptions` 按组织和物料编码新增或更新选项。两个都是适配器契约，定时任务和真实调用待接入。
+
+## 本地模拟与自动验收
+
+使用 JDK 21 和 Maven，从仓库根目录运行：
 
 ```powershell
 mvn package
 java -jar target/integration-0.1.0.jar
 ```
 
-再打开一个 PowerShell 窗口，运行对应样例：
-
-```powershell
-.\examples\demo.ps1 EXPENSE
-.\examples\demo.ps1 PROCUREMENT
-.\examples\demo.ps1 ASSET
-```
-
-脚本依次调用四个公共模拟接口，返回 `SAVED` 和模拟单号。业务入口由各负责人继续扩展。请求格式、其他三组样例及错误码见 [BCD 联调交接说明](BCD联调交接说明.docx)。
-
-
-## 单次事件联调（人员 A）
-
-启动服务后，在仓库根目录的 PowerShell 运行：
+默认使用 H2 文件数据库 `data/mock`。在另一个 PowerShell 窗口提交一笔模拟报销并查询结果：
 
 ```powershell
 $sample = (Get-Content -Raw -Encoding utf8 examples/approvals.json | ConvertFrom-Json).EXPENSE
@@ -51,26 +47,18 @@ Invoke-RestMethod http://127.0.0.1:8080/mock/sync/events -Method Post -ContentTy
 Invoke-RestMethod "http://127.0.0.1:8080/mock/sync/$($sample.instanceId)"
 ```
 
-单次 POST 自动登记、按类型路由并记录结果。费用报销使用样例字段创建模拟单据，正式费用校验和金蝶字段映射由 B 补充。其他业务接入相应服务后返回 AWAITING_MODULE，待负责人完成业务规则。原 /mock/events 和 /mock/documents 仍可单独调试，手动建单与自动联调是两个独立入口。Word 文档描述的是早期单接口演示，当前版本的运行方式与持久化以本页为准。
-
-|syncStatus|含义|
+| 同步状态 | 含义 |
 |---|---|
-|SAVED|已创建或按审批编号确认已有单据|
-|SKIPPED|拒绝或撤销，未创建单据|
-|REVIEW_REQUIRED|已有单据后收到拒绝、撤销或变更字段，需要人工核实|
-|UNKNOWN|模拟建单成功但响应丢失，重新提交同一审批将先查单|
-|AWAITING_MODULE|已路由，等待业务模块补充规则|
+| `SAVED` | 模拟单据已创建或已查回 |
+| `SKIPPED` | 审批拒绝或撤销，未生成单据 |
+| `REVIEW_REQUIRED` | 已有单据，但审批状态或待写入内容发生变化，需要核实 |
+| `UNKNOWN` | 模拟保存响应丢失，重放同一审批时先查单 |
+| `AWAITING_MODULE` | 已分发，等待业务模块提供单据映射 |
 
-在新审批的 POST URL 末尾加上 `?simulateLostResponse=true` 可模拟响应丢失。使用普通 POST 重放同一请求，即可查回单号。重复投递使用相同 instanceId，不同审批使用不同编号。
+其他模拟样例见 [审批数据](examples/approvals.json)。构建后运行 `python examples/verify_sync.py` 可验证六类分发、并发重复事件、拒绝、撤销、响应丢失和重启查询。
 
-## 使用 MySQL 测试库
+若使用独立 MySQL 8 测试库，请设置 `MYSQL_URL`、`MYSQL_USER`、`MYSQL_PASSWORD` 环境变量，并以 `--spring.profiles.active=mysql` 启动。表结构见 [schema.sql](src/main/resources/schema.sql)。GitHub Actions 也会在 MySQL 中运行相同的模拟验收。数据库切换只涉及项目本身的记录存储。
 
-准备一个独立的 MySQL 8 测试数据库及具有该库建表、查询和写入权限的账号。设置 MYSQL_URL、MYSQL_USER、MYSQL_PASSWORD 环境变量，再运行：
+## 企业环境联调
 
-```powershell
-java -jar target/integration-0.1.0.jar --spring.profiles.active=mysql
-```
-
-MYSQL_URL 示例为 `jdbc:mysql://localhost:3306/integration_mock`。表结构在 src/main/resources/schema.sql。配置文件只读取环境变量。使用 MySQL 也仍然调用模拟飞书和金蝶。
-
-构建后运行 `python examples/verify_sync.py` 可验证六类分发、并发重复事件、拒绝、撤销、丢失响应及重启查询。默认使用临时文件库。GitHub Actions 使用独立 MySQL 服务运行相同验收脚本。
+甲方已提供产品版本、测试账号和字段参考。首轮验证一条真实飞书审批通知能否到达中间服务并在金蝶测试环境查回单号，同时验证一条金蝶测试物料能否经多维表格更新到飞书审批选项。各模块再依据测试结果确认字段映射、单据状态和异常规则。项目按源码交付，Linux 作为优先部署环境。

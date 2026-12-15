@@ -13,11 +13,16 @@ import cn.team.integration.Models.*;
 class MockApi {
     private final MockClients mock;
     private final ApprovalSync sync;
-    MockApi(MockClients mock, ApprovalSync sync) { this.mock = mock; this.sync = sync; }
+    private final MockApprovalEvents events;
+    MockApi(MockClients mock, ApprovalSync sync, MockApprovalEvents events) {
+        this.mock = mock;
+        this.sync = sync;
+        this.events = events;
+    }
     @PostMapping("/sync/events")
     ApprovalSync.Result dispatch(@RequestBody Approval input,
             @RequestParam(defaultValue="false") boolean simulateLostResponse) {
-        return sync.receive(input, simulateLostResponse);
+        return events.receive(input, simulateLostResponse);
     }
     @GetMapping("/sync/{id}")
     ApprovalSync.Result syncResult(@PathVariable String id) { return sync.result(id); }

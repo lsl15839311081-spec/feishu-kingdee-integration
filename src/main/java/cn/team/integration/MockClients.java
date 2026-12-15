@@ -18,13 +18,8 @@ class MockClients implements FeishuClient, KingdeeClient {
         this.json = json;
     }
 
-    static void validate(Approval a) {
-        if (a == null || invalid(a.instanceId()) || a.businessType() == null || a.status() == null ||
-                invalid(a.applicantId()) || a.fields() == null) throw new IllegalArgumentException();
-    }
-
     Approval trigger(Approval a) {
-        validate(a);
+        a.validate();
         String payload = encode(a);
         db.update("INSERT INTO mock_approval(instance_id,payload) VALUES(?,?) ON DUPLICATE KEY UPDATE payload=?",
                 a.instanceId(), payload, payload);
@@ -44,7 +39,7 @@ class MockClients implements FeishuClient, KingdeeClient {
     }
 
     private Document insert(DocumentRequest request, String ref) {
-        if (request == null || invalid(request.instanceId()) || request.businessType()==null || request.fields()==null)
+        if (request == null || Models.invalidId(request.instanceId()) || request.businessType()==null || request.fields()==null)
             throw new IllegalArgumentException();
         var doc = new Document("MOCK-" + UUID.randomUUID(), request, "SAVED");
         db.update("INSERT INTO mock_document(document_no,external_ref,payload) VALUES(?,?,?)",
@@ -68,5 +63,4 @@ class MockClients implements FeishuClient, KingdeeClient {
         catch (JsonProcessingException e) { throw new IllegalArgumentException(e); }
     }
 
-    private static boolean invalid(String s) { return s == null || s.isBlank() || s.length() > 128; }
 }

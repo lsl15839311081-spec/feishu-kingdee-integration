@@ -52,6 +52,12 @@ def sample(kind, suffix, status="APPROVED"):
 with tempfile.TemporaryDirectory() as directory:
     proc = start(directory)
     try:
+        target = {"formId": "TEST_FORM", "billTypeCode": "TEST_TYPE"}
+        lines = [{"materialCode": "TEST_MATERIAL", "quantity": 2}]
+        manual = api("/documents", {"instanceId": RUN + "-manual", "businessType": "PROCUREMENT",
+                                     "fields": {"organizationCode": "TEST_ORG"}, "target": target, "lines": lines})
+        loaded = api("/documents/" + manual["documentNo"])["source"]
+        assert loaded["target"] == target and loaded["lines"] == lines
         expense = sample("EXPENSE", "expense")
         with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
             results = list(pool.map(lambda _: api("/sync/events", expense), range(12)))
