@@ -7,6 +7,7 @@ import cn.team.integration.Models.DocumentRequest;
 import cn.team.integration.Models.DocumentTarget;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,39 +39,78 @@ public class AssetsService {
         Map<String,Object> fields = approval.fields();
         if (fields == null) throw new IllegalArgumentException("Missing asset fields");
 
-        String actionValue = Fields.text(fields, "actionType");
+        String actionValue = Fields.text(fields, "actionType", "申请类型");
         AssetAction action = actionValue == null ? AssetAction.REQUISITION : AssetAction.parse(actionValue);
-        String assetCode = Fields.text(fields, "assetCode");
-        String assetName = Fields.text(fields, "assetName");
-        if (assetCode == null && assetName == null)
-            throw new IllegalArgumentException("Missing assetCode or assetName");
-        Integer quantity = Fields.positiveInteger(fields, "quantity");
+
+        List<Map<String,Object>> lines = new ArrayList<>();
+        for (Map<String,Object> row : assetRows(fields)) {
+            String assetCode = Fields.text(row, "assetCode", "资产编码");
+            String assetName = Fields.text(row, "assetName", "资产名称");
+            if (assetCode == null && assetName == null)
+                throw new IllegalArgumentException("Missing assetCode or assetName");
+            Integer quantity = Fields.positiveInteger(row, "quantity", "数量");
+            if (action == AssetAction.REQUISITION && quantity == null)
+                throw new IllegalArgumentException("Missing quantity");
+            if ((action == AssetAction.CHANGE || action == AssetAction.DISPOSAL) && assetCode == null)
+                throw new IllegalArgumentException("Missing assetCode");
+            Map<String,Object> line = new LinkedHashMap<>();
+            if (assetCode != null) line.put("assetCode", assetCode);
+            if (assetName != null) line.put("assetName", assetName);
+            putIfPresent(line, "model", Fields.value(row, "model", "型号", "设备型号"));
+            if (quantity != null) line.put("quantity", quantity);
+            putIfPresent(line, "expectedUseTime", Fields.value(row, "expectedUseTime", "预计使用时间"));
+            putIfPresent(line, "useDepartment", Fields.value(row, "useDepartment", "使用部门"));
+            putIfPresent(line, "responsiblePerson", Fields.value(row, "responsiblePerson", "责任人"));
+            lines.add(line);
+        }
+        if (lines.isEmpty()) throw new IllegalArgumentException("Missing asset details");
+
         switch (action) {
-            case REQUISITION -> {
-                if (quantity == null) throw new IllegalArgumentException("Missing quantity");
-            }
+            case REQUISITION -> {}
             case CHANGE -> {
-                if (assetCode == null) throw new IllegalArgumentException("Missing assetCode");
-                if (Fields.text(fields, "changeReason") == null)
+                if (Fields.text(fields, "changeReason", "变更原因", "必要性说明") == null)
                     throw new IllegalArgumentException("Missing changeReason");
-                if (Fields.empty(fields.get("changes"))) throw new IllegalArgumentException("Missing changes");
+                if (Fields.empty(Fields.value(fields, "changes", "变更内容", "变更事项")))
+                    throw new IllegalArgumentException("Missing changes");
             }
             case DISPOSAL -> {
-                if (assetCode == null) throw new IllegalArgumentException("Missing assetCode");
-                if (Fields.text(fields, "disposalMethod") == null)
+                if (Fields.text(fields, "disposalMethod", "处置方式") == null)
                     throw new IllegalArgumentException("Missing disposalMethod");
-                if (Fields.text(fields, "disposalReason") == null)
+                if (Fields.text(fields, "disposalReason", "处置原因", "必要性说明") == null)
                     throw new IllegalArgumentException("Missing disposalReason");
             }
         }
 
         Map<String,Object> mapped = new LinkedHashMap<>(fields);
         mapped.put("actionType", action.name());
-        Map<String,Object> line = new LinkedHashMap<>();
-        if (assetCode != null) line.put("assetCode", assetCode);
-        if (assetName != null) line.put("assetName", assetName);
-        if (quantity != null) line.put("quantity", quantity);
         return new DocumentRequest(approval.instanceId(), approval.businessType(), mapped,
-                new DocumentTarget(action.formId(), null), List.of(line));
+                new DocumentTarget(action.formId(), null), lines);
+    }
+
+    private static void putIfPresent(Map<String,Object> target, String key, Object value) {
+        if (value != null) target.put(key, value);
+    }
+
+    private static List<Map<String,Object>> assetRows(Map<String,Object> fields) {
+        Object rawDetails = Fields.value(fields, "明细", "assets", "items", "assetItems");
+        if (rawDetails == null) return List.of(fields);
+        List<?> rawRows;
+        if (rawDetails instanceof List<?> list) rawRows = list;
+        else if (rawDetails instanceof Map<?,?> map) rawRows = List.of(map);
+        else throw new IllegalArgumentException("Asset details must be a list");
+        if (rawRows.isEmpty()) throw new IllegalArgumentException("Missing asset details");
+        List<Map<String,Object>> rows = new ArrayList<>();
+        for (Object raw : rawRows) {
+            if (!(raw instanceof Map<?,?> map))
+                throw new IllegalArgumentException("Each asset detail must be an object");
+            Map<String,Object> row = new LinkedHashMap<>();
+            for (Map.Entry<?,?> entry : map.entrySet()) {
+                if (!(entry.getKey() instanceof String key))
+                    throw new IllegalArgumentException("Asset detail keys must be strings");
+                row.put(key, entry.getValue());
+            }
+            rows.add(row);
+        }
+        return rows;
     }
 }

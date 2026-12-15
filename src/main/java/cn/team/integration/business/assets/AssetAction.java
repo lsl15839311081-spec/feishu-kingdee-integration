@@ -20,10 +20,11 @@ public enum AssetAction {
 
     public static AssetAction parse(String value) {
         if (value == null) throw new IllegalArgumentException("Missing actionType");
-        try {
-            return valueOf(value.trim().toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("Unsupported actionType: " + value);
-        }
+        return switch (value.trim().toUpperCase(Locale.ROOT)) {
+            case "REQUISITION", "领用" -> REQUISITION;
+            case "CHANGE", "变更" -> CHANGE;
+            case "DISPOSAL", "处置" -> DISPOSAL;
+            default -> throw new IllegalArgumentException("Unsupported actionType: " + value);
+        };
     }
 }

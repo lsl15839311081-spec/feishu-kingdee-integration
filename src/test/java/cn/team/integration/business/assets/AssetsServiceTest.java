@@ -7,6 +7,7 @@ import cn.team.integration.Models.DocumentRequest;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -74,6 +75,61 @@ class AssetsServiceTest {
     }
 
     @Test
+    void mapsFeishuFixedAssetFormWithChineseFieldsAndDetailRows() {
+        Map<String,Object> fields = Map.of(
+                "申请类型", "领用",
+                "必要性说明", "外场办公",
+                "明细", List.of(
+                        Map.of("资产编码", "FA001", "资产名称", "Laptop", "型号", "MODEL-A",
+                                "数量", 1, "预计使用时间", "2026-12-08",
+                                "使用部门", Map.of("name", "DEPT001"), "责任人", "USER002"),
+                        Map.of("资产名称", "Mouse", "型号", "MODEL-B", "数量", 2)),
+                "是否需要相关人员审批", "是");
+
+        DocumentRequest request = service.mapDocument(asset(fields));
+
+        assertThat(request.fields()).containsEntry("actionType", "REQUISITION");
+        assertThat(request.target().formId()).isEqualTo("ASSET_REQUISITION");
+        assertThat(request.lines()).hasSize(2);
+        assertThat(request.lines().get(0))
+                .containsEntry("assetCode", "FA001")
+                .containsEntry("assetName", "Laptop")
+                .containsEntry("model", "MODEL-A")
+                .containsEntry("quantity", 1)
+                .containsEntry("expectedUseTime", "2026-12-08")
+                .containsEntry("useDepartment", Map.of("name", "DEPT001"))
+                .containsEntry("responsiblePerson", "USER002");
+        assertThat(request.lines().get(1))
+                .containsEntry("assetName", "Mouse")
+                .containsEntry("model", "MODEL-B")
+                .containsEntry("quantity", 2);
+        assertThat(service.mapDocument(asset(fields))).isEqualTo(request);
+    }
+
+    @Test
+    void acceptsChineseActionNamesAndFieldAliases() {
+        DocumentRequest change = service.mapDocument(asset(Map.of(
+                "申请类型", "变更",
+                "变更原因", "使用人调整",
+                "变更内容", Map.of("userCode", "USER002"),
+                "明细", List.of(Map.of("资产编码", "FA001", "资产名称", "Laptop", "数量", 1)))));
+        assertThat(change.fields().get("actionType")).isEqualTo("CHANGE");
+        assertThat(change.target().formId()).isEqualTo("ASSET_CHANGE");
+        assertThat(change.lines()).singleElement()
+                .satisfies(line -> assertThat(line).containsEntry("assetCode", "FA001"));
+
+        DocumentRequest disposal = service.mapDocument(asset(Map.of(
+                "申请类型", "处置",
+                "处置方式", "SCRAP",
+                "处置原因", "损坏",
+                "明细", List.of(Map.of("资产编码", "FA001", "资产名称", "Laptop", "数量", 1)))));
+        assertThat(disposal.fields().get("actionType")).isEqualTo("DISPOSAL");
+        assertThat(disposal.target().formId()).isEqualTo("ASSET_DISPOSAL");
+        assertThat(disposal.lines()).singleElement()
+                .satisfies(line -> assertThat(line).containsEntry("assetName", "Laptop"));
+    }
+
+    @Test
     void rejectsInvalidAssetFields() {
         assertThatThrownBy(() -> service.mapDocument(asset(Map.of("assetName", "Laptop"))))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -93,6 +149,12 @@ class AssetsServiceTest {
         assertThatThrownBy(() -> service.mapDocument(asset(Map.of("assetName", "Laptop", "quantity", 0))))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> service.mapDocument(asset(Map.of("assetName", "Laptop", "quantity", 1.5))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.mapDocument(asset(Map.of(
+                "申请类型", "领用", "明细", List.of()))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.mapDocument(asset(Map.of(
+                "申请类型", "领用", "明细", List.of("not-a-row")))))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

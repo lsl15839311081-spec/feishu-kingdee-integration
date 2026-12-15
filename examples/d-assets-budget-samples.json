@@ -60,5 +60,59 @@
       "requestedAmount": 5000,
       "currency": "CNY"
     }
+  },
+  "REQUISITION_FEISHU_FORM": {
+    "instanceId": "FS-ASSET-REQ-002",
+    "businessType": "ASSET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "申请类型": "领用",
+      "必要性说明": "外场办公使用",
+      "明细": [
+        {
+          "资产编码": "FA001",
+          "资产名称": "Laptop",
+          "型号": "MODEL-A",
+          "数量": 1,
+          "预计使用时间": "2026-12-08",
+          "使用部门": {
+            "code": "DEPT001"
+          },
+          "责任人": "USER002"
+        }
+      ],
+      "是否需要相关人员审批": "是"
+    }
+  },
+  "BUDGET_BY_EXPENSE_ITEM_ALLOWED": {
+    "instanceId": "FS-BUDGET-ITEM-OK-001",
+    "businessType": "BUDGET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "organizationCode": "ORG001",
+      "departmentCode": "DEPT001",
+      "budgetYear": "2026",
+      "period": "2026-12",
+      "expenseItemCode": "TRAVEL",
+      "requestedAmount": 2000,
+      "currency": "CNY"
+    }
+  },
+  "BUDGET_BY_EXPENSE_ITEM_INSUFFICIENT": {
+    "instanceId": "FS-BUDGET-ITEM-NO-001",
+    "businessType": "BUDGET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "organizationCode": "ORG001",
+      "departmentCode": "DEPT001",
+      "budgetYear": "2026",
+      "period": "2026-12",
+      "expenseItemCode": "TRAVEL",
+      "requestedAmount": 4000,
+      "currency": "CNY"
+    }
   }
 }

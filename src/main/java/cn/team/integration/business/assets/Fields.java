@@ -7,25 +7,39 @@ import java.util.Map;
 final class Fields {
     private Fields() {}
 
-    static String text(Map<String,Object> fields, String key) {
-        Object value = fields.get(key);
-        if (value == null) return null;
-        if (!(value instanceof String s)) throw new IllegalArgumentException(key + " must be a string");
-        s = s.trim();
-        return s.isEmpty() ? null : s;
+    static String text(Map<String,Object> fields, String... keys) {
+        for (String key : keys) {
+            Object value = fields.get(key);
+            if (value == null) continue;
+            if (!(value instanceof String s)) throw new IllegalArgumentException(key + " must be a string");
+            s = s.trim();
+            if (!s.isEmpty()) return s;
+        }
+        return null;
     }
 
-    static Integer positiveInteger(Map<String,Object> fields, String key) {
-        Object value = fields.get(key);
-        if (value == null) return null;
-        BigDecimal number = decimal(value, key);
-        if (number.signum() <= 0 || number.stripTrailingZeros().scale() > 0)
-            throw new IllegalArgumentException(key + " must be a positive integer");
-        try {
-            return number.intValueExact();
-        } catch (ArithmeticException e) {
-            throw new IllegalArgumentException(key + " must be a positive integer", e);
+    static Integer positiveInteger(Map<String,Object> fields, String... keys) {
+        for (String key : keys) {
+            Object value = fields.get(key);
+            if (value == null) continue;
+            BigDecimal number = decimal(value, key);
+            if (number.signum() <= 0 || number.stripTrailingZeros().scale() > 0)
+                throw new IllegalArgumentException(key + " must be a positive integer");
+            try {
+                return number.intValueExact();
+            } catch (ArithmeticException e) {
+                throw new IllegalArgumentException(key + " must be a positive integer", e);
+            }
         }
+        return null;
+    }
+
+    static Object value(Map<String,Object> fields, String... keys) {
+        for (String key : keys) {
+            Object value = fields.get(key);
+            if (value != null) return value;
+        }
+        return null;
     }
 
     static BigDecimal positiveAmount(Object value, String name) {

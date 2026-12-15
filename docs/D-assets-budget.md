@@ -1,6 +1,6 @@
 # D 模块：固定资产与预算
 
-本模块负责固定资产领用、变更、处置，以及预算查询、联动校验和字段映射。当前使用的是模拟字段和模拟预算数据，真实飞书表单字段、金蝶 AI 星空单据标识待甲方联调资料确认后再替换。
+本模块负责固定资产领用、变更、处置，以及预算查询、联动校验和字段映射。已支持甲方 2026-12-15 资料来源中的飞书固定资产申请字段（“申请类型”和“明细”多行）；金蝶侧固定资产单据仍待确认（甲方文档标注“需要探讨一下”），预算数据仍为模拟数据。
 
 本分支只新增 `business/assets` 下的业务代码、测试和样例，没有修改公共集成层的代码；另有一个测试用于验证 `ApprovalSync.receive` 与 D 模块映射的接入方式。
 
@@ -8,7 +8,7 @@
 
 入口：`AssetsService.mapDocument(Approval)`，可直接作为 `ApprovalSync.receive` 的映射函数（`assetsService::mapDocument`）。
 
-支持 `businessType=ASSET` 的三类申请，`actionType` 不区分大小写：
+支持 `businessType=ASSET` 的三类申请。`actionType` 不区分大小写，也接受飞书表单中的 `申请类型` 中文值：`领用`、`变更`、`处置`。
 
 | actionType | 必填字段 | 映射目标（模拟占位） |
 | --- | --- | --- |
@@ -19,10 +19,28 @@
 补充约定：
 
 - 为兼容现有 `examples/approvals.json` 中的 ASSET 样例，缺少 `actionType` 时按 `REQUISITION` 处理。
-- 输出沿用原审批字段，并将 `actionType` 统一为大写；`lines` 中放入一行资产信息（`assetCode`、`assetName`、`quantity`，有值才放）。
+- 输出沿用原审批字段，并将 `actionType` 统一为大写；`lines` 中放入每行资产信息（`assetCode`、`assetName`、`model`、`quantity`、`expectedUseTime`、`useDepartment`、`responsiblePerson`，有值才放）。
 - `DocumentTarget.formId` 目前是模拟占位，`billTypeCode` 留空，需以金蝶测试账套实际表单标识为准。
 - 校验失败抛出 `IllegalArgumentException`；非 ASSET 类型（包括 BUDGET）返回 `null`。
 - 样例见 `examples/d-assets-budget-samples.json`。
+
+### 飞书实际表单字段兼容（2026-12-15）
+
+甲方提供的固定资产申请截图中，表单包含“申请类型*、必要性说明*、明细（可多行）、是否需要相关人员审批*”：
+
+| 飞书字段 | 支持的值/别名 | 输出字段 |
+| --- | --- | --- |
+| 申请类型 | `领用` / `变更` / `处置`，或 `REQUISITION` / `CHANGE` / `DISPOSAL` | `actionType` |
+| 明细 | 数组；每行支持 `资产编码`、`资产名称`、`型号`/`设备型号`、`数量`、`预计使用时间`、`使用部门`、`责任人` | `lines` |
+| 明细（英文字段样例） | `资产编码`=`assetCode`、`资产名称`=`assetName`、`型号`=`model`、`数量`=`quantity`、`预计使用时间`=`expectedUseTime`、`使用部门`=`useDepartment`、`责任人`=`responsiblePerson` | 同上 |
+| 变更/处置附加字段（暂定） | `变更原因`/`变更内容`、`处置方式`/`处置原因`；未提供时用 `必要性说明` 作为原因兜底 | 保留在 `fields` |
+
+兼容说明：
+
+- 仍兼容 `examples/approvals.json` 中无 `actionType`、无“明细”的旧 ASSET 样例；无 `actionType` 时按 `REQUISITION` 处理。
+- `line` 中的 `model`、`expectedUseTime`、`useDepartment`、`responsiblePerson` 原样传递，不强制转换类型。
+- “明细”中的名称/部门/责任人字段目前只支持中文标签和上述英文字段名；如果实际 Feishu API 使用控件 ID，需要 A 提供样例后补充映射。
+- 飞书表单中“变更/处置”下的条件字段还未拿到截图，当前对 `变更原因`/`变更内容`、`处置方式`/`处置原因` 的要求属于暂定；拿到真实表单后再调整。
 
 ## 2. 预算查询与校验
 
@@ -34,7 +52,7 @@
 
 余额口径：`可用余额 = 预算数 - 已占用 - 已发生`。`requestedAmount <= 可用余额` 时通过；否则返回不足金额和“预算余额不足，请申请预算调剂”。未找到预算、币种不一致时均不通过。
 
-`BudgetQuery` 目前包含 `organizationCode`、`departmentCode`、`budgetYear`、`period`、`expenseItemCode`、`projectCode`，未使用的维度传 `null`。
+`BudgetQuery` 目前包含 `organizationCode`、`departmentCode`、`budgetYear`、`period`、`expenseItemCode`、`projectCode`，未使用的维度传 `null`。甲方资料明确预算要与各部门挂钩、用“费用项目”识别结余；`departmentCode` + `expenseItemCode` 是后续真实预算校验的主维度，当前 Mock 数据同时保留了项目预算样例以兼容 BCD 交接包。
 
 `integration.mode=mock` 时由 `MockBudgetBalanceReader` 提供以下模拟数据：
 
@@ -69,7 +87,8 @@ B/C 可以直接注入 `BudgetService` 调用 `check(BudgetQuery, amount, curren
 ### 其他
 
 - 本分支在 `pom.xml` 增加了 `spring-boot-starter-test`（`test` scope），用于单元测试。如团队有统一测试依赖安排，可在合并时调整。
-- 需要甲方确认的真实字段：固定资产 `FormId`/单据子类型、资产编码/名称字段、变更内容结构、处置方式字典；预算维度、预算年度/期间格式、币种及金额口径。当前代码中的字段名均为模拟样例字段。
+- 需要 A 确认的真实字段：飞书审批数据进入 `Approval.fields` 时字段键是中文标签、控件 ID 还是统一英文键；需提供一份固定资产申请的脱敏原始样单。
+- 需要甲方确认的真实字段：固定资产 `FormId`/单据子类型、资产编码/名称字段、变更内容结构、处置方式字典；预算维度、预算年度/期间格式、币种及金额口径。
 
 ## 4. 测试
 
@@ -77,6 +96,6 @@ B/C 可以直接注入 `BudgetService` 调用 `check(BudgetQuery, amount, curren
 mvn test
 ```
 
-当前包含 `AssetsServiceTest`、`BudgetServiceTest` 和 `AssetsIntegrationTest`，覆盖领用兼容样例、变更/处置映射、非法字段、预算通过/不足/未找到/币种不一致、BUDGET 审批字段解析、Mock 预算数据，以及把 `assetsService::mapDocument` 传给 `ApprovalSync.receive` 后的建单与重复推送查回。
+当前包含 `AssetsServiceTest`、`BudgetServiceTest` 和 `AssetsIntegrationTest`，覆盖旧样例兼容、飞书中文表单字段与多行明细、中文申请类型别名、变更/处置映射、非法字段、预算通过/不足/未找到/币种不一致、BUDGET 审批字段解析、Mock 预算数据，以及把 `assetsService::mapDocument` 传给 `ApprovalSync.receive` 后的建单与重复推送查回。
 
 尚未实现：飞书填单时资产卡片查询/选择、真实金蝶接口调用、预算余额同步到飞书、项目预算工作单元管理。这些需要公共读取契约和甲方字段资料后继续。
