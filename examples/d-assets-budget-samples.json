@@ -1,0 +1,64 @@
+{
+  "REQUISITION": {
+    "instanceId": "FS-ASSET-REQ-001",
+    "businessType": "ASSET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "actionType": "REQUISITION",
+      "assetCode": "FA001",
+      "assetName": "Laptop",
+      "quantity": 1
+    }
+  },
+  "CHANGE": {
+    "instanceId": "FS-ASSET-CHG-001",
+    "businessType": "ASSET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "actionType": "CHANGE",
+      "assetCode": "FA001",
+      "assetName": "Laptop",
+      "changeReason": "使用人调整",
+      "changes": {
+        "userCode": "USER002"
+      }
+    }
+  },
+  "DISPOSAL": {
+    "instanceId": "FS-ASSET-DSP-001",
+    "businessType": "ASSET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "actionType": "DISPOSAL",
+      "assetCode": "FA001",
+      "assetName": "Laptop",
+      "disposalMethod": "SCRAP",
+      "disposalReason": "损坏"
+    }
+  },
+  "BUDGET_ALLOWED": {
+    "instanceId": "FS-BUDGET-OK-001",
+    "businessType": "BUDGET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "projectCode": "PRJ001",
+      "requestedAmount": 5000,
+      "currency": "CNY"
+    }
+  },
+  "BUDGET_INSUFFICIENT": {
+    "instanceId": "FS-BUDGET-NO-001",
+    "businessType": "BUDGET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "projectCode": "PRJ002",
+      "requestedAmount": 5000,
+      "currency": "CNY"
+    }
+  }
+}
