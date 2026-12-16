@@ -130,6 +130,33 @@ class AssetsServiceTest {
     }
 
     @Test
+    void mapsTransferAndDisposalConditionalFieldsFromFeishuForm() {
+        DocumentRequest transfer = service.mapDocument(asset(Map.of(
+                "申请类型", "转移",
+                "必要性说明", "部门调整",
+                "变更原因", "组织调整",
+                "转入部门", Map.of("name", "DEPT002"),
+                "新责任人", "USER003",
+                "存放地点", "LOCATION-A",
+                "明细", List.of(Map.of("资产编码", "FA001", "资产名称", "Laptop", "数量", 1)))));
+        assertThat(transfer.fields().get("actionType")).isEqualTo("CHANGE");
+        assertThat(transfer.target().formId()).isEqualTo("ASSET_CHANGE");
+        assertThat(transfer.fields())
+                .containsEntry("转入部门", Map.of("name", "DEPT002"))
+                .containsEntry("新责任人", "USER003")
+                .containsEntry("存放地点", "LOCATION-A");
+
+        DocumentRequest disposal = service.mapDocument(asset(Map.of(
+                "申请类型", "处置",
+                "必要性说明", "损坏报废",
+                "存放地点", "WAREHOUSE-A",
+                "明细", List.of(Map.of("资产编码", "FA001", "资产名称", "Laptop", "数量", 1)))));
+        assertThat(disposal.fields().get("actionType")).isEqualTo("DISPOSAL");
+        assertThat(disposal.target().formId()).isEqualTo("ASSET_DISPOSAL");
+        assertThat(disposal.fields()).containsEntry("存放地点", "WAREHOUSE-A");
+    }
+
+    @Test
     void rejectsInvalidAssetFields() {
         assertThatThrownBy(() -> service.mapDocument(asset(Map.of("assetName", "Laptop"))))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -155,6 +182,16 @@ class AssetsServiceTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> service.mapDocument(asset(Map.of(
                 "申请类型", "领用", "明细", List.of("not-a-row")))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.mapDocument(asset(Map.of(
+                "申请类型", "转移",
+                "变更原因", "组织调整",
+                "明细", List.of(Map.of("资产编码", "FA001", "资产名称", "Laptop", "数量", 1))))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.mapDocument(asset(Map.of(
+                "申请类型", "处置",
+                "必要性说明", "损坏报废",
+                "明细", List.of(Map.of("资产编码", "FA001", "资产名称", "Laptop", "数量", 1))))))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

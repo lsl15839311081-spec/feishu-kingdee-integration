@@ -70,14 +70,22 @@ public class AssetsService {
             case CHANGE -> {
                 if (Fields.text(fields, "changeReason", "变更原因", "必要性说明") == null)
                     throw new IllegalArgumentException("Missing changeReason");
-                if (Fields.empty(Fields.value(fields, "changes", "变更内容", "变更事项")))
-                    throw new IllegalArgumentException("Missing changes");
+                Object changes = Fields.value(fields, "changes", "变更内容", "变更事项");
+                if (changes != null) {
+                    if (Fields.empty(changes)) throw new IllegalArgumentException("Missing changes");
+                } else {
+                    requireNonEmpty(fields, "Missing transferInDepartment", "transferInDepartment", "转入部门");
+                    requireNonEmpty(fields, "Missing newResponsiblePerson", "newResponsiblePerson", "新责任人");
+                    requireNonEmpty(fields, "Missing storageLocation", "storageLocation", "存放地点");
+                }
             }
             case DISPOSAL -> {
-                if (Fields.text(fields, "disposalMethod", "处置方式") == null)
-                    throw new IllegalArgumentException("Missing disposalMethod");
-                if (Fields.text(fields, "disposalReason", "处置原因", "必要性说明") == null)
-                    throw new IllegalArgumentException("Missing disposalReason");
+                if (Fields.empty(Fields.value(fields, "storageLocation", "存放地点"))) {
+                    if (Fields.text(fields, "disposalMethod", "处置方式") == null)
+                        throw new IllegalArgumentException("Missing disposalMethod");
+                    if (Fields.text(fields, "disposalReason", "处置原因", "必要性说明") == null)
+                        throw new IllegalArgumentException("Missing disposalReason");
+                }
             }
         }
 
@@ -89,6 +97,10 @@ public class AssetsService {
 
     private static void putIfPresent(Map<String,Object> target, String key, Object value) {
         if (value != null) target.put(key, value);
+    }
+
+    private static void requireNonEmpty(Map<String,Object> fields, String message, String... keys) {
+        if (Fields.empty(Fields.value(fields, keys))) throw new IllegalArgumentException(message);
     }
 
     private static List<Map<String,Object>> assetRows(Map<String,Object> fields) {

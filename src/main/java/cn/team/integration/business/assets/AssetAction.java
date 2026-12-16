@@ -22,7 +22,7 @@ public enum AssetAction {
         if (value == null) throw new IllegalArgumentException("Missing actionType");
         return switch (value.trim().toUpperCase(Locale.ROOT)) {
             case "REQUISITION", "领用" -> REQUISITION;
-            case "CHANGE", "变更" -> CHANGE;
+            case "CHANGE", "变更", "转移" -> CHANGE;
             case "DISPOSAL", "处置" -> DISPOSAL;
             default -> throw new IllegalArgumentException("Unsupported actionType: " + value);
         };
