@@ -91,6 +91,43 @@ with tempfile.TemporaryDirectory() as directory:
             assert api("/sync/events", item)["documentNo"] == saved["documentNo"]
             invalid = dict(item, fields=dict(item["fields"], amount=0.31))
             expect_error("/sync/events", dict(invalid, instanceId=item["instanceId"] + "-invalid"), 400, "INVALID_INPUT")
+        meeting = sample("EXPENSE", "meeting-form")
+        meeting_lines = [
+            {"expenseCategory": "场地租赁费", "amount": 400, "remark": "演示场地",
+             "attachmentRefs": ["DEMO-LINE-FILE"]},
+            {"expenseCategory": "资料杂费费", "amount": 100},
+        ]
+        meeting["fields"] = dict(meeting["fields"], expenseType="MEETING_TRAINING", amount=500,
+            approvalSerialNo="DEMO-MEETING-SERIAL", expenseReason="演示会议报销",
+            requiresLeaderApproval="是", submittedOnBehalf="否", attachmentRefs=["DEMO-HEADER-FILE"],
+            relatedApprovalRefs=["DEMO-RELATED-APPROVAL"], details=meeting_lines)
+        meeting_saved = api("/sync/events", meeting)
+        meeting_doc = api("/documents/" + meeting_saved["documentNo"])["source"]
+        assert meeting_doc["lines"] == meeting_lines
+        for key in ("approvalSerialNo", "expenseReason", "attachmentRefs", "relatedApprovalRefs"):
+            assert meeting_doc["fields"][key] == meeting["fields"][key]
+        assert meeting_doc["fields"]["requiresLeaderApproval"] is True
+        assert meeting_doc["fields"]["submittedOnBehalf"] is False
+        normalized_fields = dict(meeting["fields"], requiresLeaderApproval=True, submittedOnBehalf=False)
+        meeting_replay = api("/sync/events", dict(meeting, fields=normalized_fields))
+        assert meeting_replay["syncStatus"] == "SAVED" and meeting_replay["documentNo"] == meeting_saved["documentNo"]
+        invalid_meeting = dict(meeting, instanceId=RUN + "-bad-meeting",
+                               fields=dict(meeting["fields"], requiresLeaderApproval="待定"))
+        expect_error("/sync/events", invalid_meeting, 400, "INVALID_INPUT")
+        travel_with_allowance = sample("EXPENSE", "travel-allowance")
+        travel_with_allowance["fields"] = dict(travel_with_allowance["fields"], amount=1300,
+            mealAllowance=100, travelRequestRef="DEMO-TRIP", projectName="Demo project",
+            details=[{"transportAmount": 800, "lodgingAmount": 400, "travelerCount": 2,
+                      "departureDate": "2026-12-01", "transportMethod": "Demo transport",
+                      "attachmentRefs": ["DEMO-ATTACHMENT"]}])
+        allowance_saved = api("/sync/events", travel_with_allowance)
+        allowance_doc = api("/documents/" + allowance_saved["documentNo"])["source"]
+        assert allowance_doc["fields"]["mealAllowance"] == 100
+        assert allowance_doc["fields"]["travelRequestRef"] == "DEMO-TRIP"
+        assert allowance_doc["lines"] == travel_with_allowance["fields"]["details"]
+        bad_allowance = dict(travel_with_allowance, instanceId=RUN + "-bad-allowance",
+                             fields=dict(travel_with_allowance["fields"], mealAllowance=-1))
+        expect_error("/sync/events", bad_allowance, 400, "INVALID_INPUT")
         invoice = "0" + str(int(RUN, 16)).zfill(19)[-19:]
         payment = sample("PAYMENT", "payment")
         payment["fields"] = dict(payment["fields"], invoiceNumbers=[invoice], details=[
@@ -134,6 +171,20 @@ with tempfile.TemporaryDirectory() as directory:
         saved_payment = api("/sync/events", clean_payment)
         assert saved_payment["syncStatus"] == "SAVED"
         assert api("/documents/" + saved_payment["documentNo"])["source"]["lines"] == payment["fields"]["details"]
+        bank_payment = sample("PAYMENT", "bank-account")
+        bank_fields = {"amount": 800, "bankAccountRef": "DEMO-BANK-ACCOUNT", "paymentDate": "2026-12-16",
+                       "relatedApprovalRefs": ["DEMO-APPROVAL"], "attachmentRefs": ["DEMO-FILE"],
+                       "details": payment["fields"]["details"]}
+        bank_payment["fields"] = bank_fields
+        bank_saved = api("/sync/events", bank_payment)
+        bank_doc = api("/documents/" + bank_saved["documentNo"])["source"]
+        assert bank_saved["syncStatus"] == "SAVED" and bank_doc["target"] is None
+        assert "supplierCode" not in bank_doc["fields"]
+        for key in ("bankAccountRef", "paymentDate", "relatedApprovalRefs", "attachmentRefs"):
+            assert bank_doc["fields"][key] == bank_fields[key]
+        missing_ref = dict(bank_payment, instanceId=RUN + "-no-payee",
+                           fields={k: v for k, v in bank_fields.items() if k != "bankAccountRef"})
+        expect_error("/sync/events", missing_ref, 400, "INVALID_INPUT")
         invalid_edit = dict(clean_payment, fields=dict(clean_payment["fields"], amount=-1))
         assert api("/sync/events", invalid_edit)["syncStatus"] == "REVIEW_REQUIRED"
         for status in ("REJECTED", "CANCELED"):

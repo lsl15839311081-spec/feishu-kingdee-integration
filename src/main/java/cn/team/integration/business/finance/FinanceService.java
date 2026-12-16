@@ -16,6 +16,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class FinanceService {
     private static final Set<String> EXPENSE_TYPES = Set.of("TRAVEL", "MEETING_TRAINING", "GENERAL");
+    private static final List<String> TRAVEL_EXTRAS =
+            List.of("mealAllowance", "localTransportAllowance", "additionalExpenseAmount");
     private final FeishuClient feishu;
 
     public FinanceService(FeishuClient feishu) {
@@ -45,6 +47,8 @@ public class FinanceService {
         fields.put("applicantId", approval.applicantId());
         BigDecimal amount = positiveAmount(source.get("amount"));
         fields.put("amount", source.get("amount"));
+        copyReferences(source, fields, "attachmentRefs");
+        copyReferences(source, fields, "relatedApprovalRefs");
         String expenseType = null;
         if (approval.businessType() == Business.EXPENSE) {
             expenseType = requiredText(source.get("expenseType"), "expenseType");
@@ -53,14 +57,31 @@ public class FinanceService {
             }
             fields.put("expenseType", expenseType);
             copyText(source, fields, "currency");
+            copyOptionalText(source, fields, "expenseReason");
+            if ("MEETING_TRAINING".equals(expenseType)) {
+                copyOptionalText(source, fields, "approvalSerialNo");
+                copyOptionalYesNo(source, fields, "requiresLeaderApproval");
+                copyOptionalYesNo(source, fields, "submittedOnBehalf");
+            }
         } else {
-            copyText(source, fields, "supplierCode");
-            if (source.containsKey("currency")) {
-                copyText(source, fields, "currency");
+            copyOptionalText(source, fields, "supplierCode", "bankAccountRef", "currency", "paymentControl", "paymentDate");
+            if (!fields.containsKey("supplierCode") && !fields.containsKey("bankAccountRef")) {
+                throw new IllegalArgumentException("Expected supplierCode or bankAccountRef");
             }
         }
+        boolean hasTravelExtras = false;
+        if ("TRAVEL".equals(expenseType)) {
+            copyOptionalText(source, fields, "travelRequestRef", "projectName", "additionalExpenseReason");
+            for (String key : TRAVEL_EXTRAS) {
+                if (source.containsKey(key) && copyNonnegativeAmount(source, fields, key).signum() > 0) {
+                    hasTravelExtras = true;
+                }
+            }
+        }
+        // Keep separately entered travel amounts without assuming how the customer's form totals them.
+        BigDecimal expectedDetailTotal = hasTravelExtras ? null : amount;
         var lines = source.containsKey("details")
-                ? mapDetails(source.get("details"), expenseType, amount)
+                ? mapDetails(source.get("details"), expenseType, expectedDetailTotal)
                 : List.<Map<String, Object>>of();
         fields.put("invoiceNumbers", FinanceInvoices.numbers(source.getOrDefault("invoiceNumbers", List.of())));
         // The target remains unset until the customer's test-account form identifiers are confirmed.
@@ -82,29 +103,37 @@ public class FinanceService {
                 BigDecimal subtotal = BigDecimal.ZERO;
                 for (String field : List.of("transportAmount", "lodgingAmount", "otherAmount")) {
                     if (input.containsKey(field)) {
-                        BigDecimal component = decimal(input.get(field));
-                        if (component.signum() < 0) {
-                            throw new IllegalArgumentException(field + " must be nonnegative");
-                        }
-                        subtotal = subtotal.add(component);
-                        detail.put(field, input.get(field));
+                        subtotal = subtotal.add(copyNonnegativeAmount(input, detail, field));
                     }
                 }
-                if (subtotal.signum() <= 0) {
+                if (subtotal.signum() == 0 && expected != null) {
                     throw new IllegalArgumentException("A travel detail must have a positive subtotal");
+                }
+                copyOptionalText(input, detail, "departureDate", "departureLocation", "arrivalDate",
+                        "arrivalLocation", "transportMethod");
+                if (input.containsKey("travelerCount")) {
+                    BigDecimal count = positiveAmount(input.get("travelerCount"));
+                    if (count.stripTrailingZeros().scale() > 0) {
+                        throw new IllegalArgumentException("travelerCount must be a positive integer");
+                    }
+                    detail.put("travelerCount", input.get("travelerCount"));
                 }
                 total = total.add(subtotal);
             } else {
                 copyText(input, detail, "MEETING_TRAINING".equals(expenseType) ? "expenseCategory" : "expenseItem");
                 if (expenseType == null) {
                     copyText(input, detail, "paymentReason");
+                } else if ("GENERAL".equals(expenseType)) {
+                    copyOptionalText(input, detail, "expenseDate", "businessPurpose");
                 }
                 total = total.add(positiveAmount(input.get("amount")));
                 detail.put("amount", input.get("amount"));
             }
+            copyOptionalText(input, detail, "remark");
+            copyReferences(input, detail, "attachmentRefs");
             details.add(detail);
         }
-        if (total.compareTo(expected) != 0) {
+        if (expected != null && total.compareTo(expected) != 0) {
             throw new IllegalArgumentException("Detail amounts must match the approval amount");
         }
         return details;
@@ -112,6 +141,52 @@ public class FinanceService {
 
     private static void copyText(Map<?, ?> source, Map<String, Object> target, String key) {
         target.put(key, requiredText(source.get(key), key));
+    }
+
+    private static void copyOptionalText(Map<?, ?> source, Map<String, Object> target, String... keys) {
+        for (String key : keys) {
+            if (source.containsKey(key)) {
+                copyText(source, target, key);
+            }
+        }
+    }
+
+    private static void copyOptionalYesNo(Map<String, Object> source, Map<String, Object> target, String key) {
+        if (!source.containsKey(key)) {
+            return;
+        }
+        Object value = source.get(key);
+        if (value instanceof Boolean flag) {
+            target.put(key, flag);
+        } else if (value instanceof String label && "是".equals(label.strip())) {
+            target.put(key, true);
+        } else if (value instanceof String label && "否".equals(label.strip())) {
+            target.put(key, false);
+        } else {
+            throw new IllegalArgumentException(key + " must be a boolean or a displayed yes/no label");
+        }
+    }
+
+    private static void copyReferences(Map<?, ?> source, Map<String, Object> target, String key) {
+        if (!source.containsKey(key)) {
+            return;
+        }
+        if (!(source.get(key) instanceof List<?> refs)) {
+            throw new IllegalArgumentException(key + " must be an array");
+        }
+        var values = refs.stream().map(ref -> requiredText(ref, key)).toList();
+        if (!values.isEmpty()) {
+            target.put(key, values);
+        }
+    }
+
+    private static BigDecimal copyNonnegativeAmount(Map<?, ?> source, Map<String, Object> target, String key) {
+        BigDecimal value = decimal(source.get(key));
+        if (value.signum() < 0) {
+            throw new IllegalArgumentException(key + " must be nonnegative");
+        }
+        target.put(key, source.get(key));
+        return value;
     }
 
     static String requiredText(Object value, String field) {
