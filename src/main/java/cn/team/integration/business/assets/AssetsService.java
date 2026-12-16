@@ -51,8 +51,6 @@ public class AssetsService {
             Integer quantity = Fields.positiveInteger(row, "quantity", "数量");
             if (action == AssetAction.REQUISITION && quantity == null)
                 throw new IllegalArgumentException("Missing quantity");
-            if ((action == AssetAction.CHANGE || action == AssetAction.DISPOSAL) && assetCode == null)
-                throw new IllegalArgumentException("Missing assetCode");
             Map<String,Object> line = new LinkedHashMap<>();
             if (assetCode != null) line.put("assetCode", assetCode);
             if (assetName != null) line.put("assetName", assetName);

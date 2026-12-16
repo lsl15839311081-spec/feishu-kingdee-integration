@@ -13,8 +13,8 @@
 | actionType | 必填字段 | 映射目标（模拟占位） |
 | --- | --- | --- |
 | `REQUISITION`（领用） | `assetName` 或 `assetCode`；`quantity` 为正整数 | `ASSET_REQUISITION` |
-| `CHANGE`（转移/变更） | `assetCode`；`changeReason`；实际表单字段 `转入部门`、`新责任人`、`存放地点`，或兼容旧 Mock 的非空 `changes` | `ASSET_CHANGE` |
-| `DISPOSAL`（处置） | `assetCode`；实际表单字段 `存放地点`，或兼容旧 Mock 的 `disposalMethod`+`disposalReason` | `ASSET_DISPOSAL` |
+| `CHANGE`（转移/变更） | `assetName` 或 `assetCode`；`changeReason`；实际表单字段 `转入部门`、`新责任人`、`存放地点`，或兼容旧 Mock 的非空 `changes` | `ASSET_CHANGE` |
+| `DISPOSAL`（处置） | `assetName` 或 `assetCode`；实际表单字段 `存放地点`，或兼容旧 Mock 的 `disposalMethod`+`disposalReason` | `ASSET_DISPOSAL` |
 
 补充约定：
 
@@ -39,9 +39,10 @@
 兼容说明：
 
 - 仍兼容 `examples/approvals.json` 中无 `actionType`、无“明细”的旧 ASSET 样例；无 `actionType` 时按 `REQUISITION` 处理。
+- 测试表单的 `资产编码` 不是必填项，代码对三种申请只要求 `assetName`/`assetCode` 至少有一个；`assetName`、`型号`、`数量`、`预计使用时间`、`使用部门` 在飞书表单内仍由表单自身校验。
 - `line` 中的 `model`、`expectedUseTime`、`useDepartment`、`responsiblePerson` 原样传递，不强制转换类型。
 - “明细”中的名称/部门/责任人字段目前只支持中文标签和上述英文字段名；如果实际 Feishu API 使用控件 ID，需要 A 提供样例后补充映射。
-- 2026-12-16 已从测试表单确认：选择“转移”时新增 `变更原因`、`转入部门`、`新责任人`、`存放地点`；选择“处置”时新增 `存放地点`。`领用` 是否还有额外条件字段仍需确认。
+- 2026-12-16 已从测试表单确认：选择“转移”时新增 `变更原因`、`转入部门`、`新责任人`、`存放地点`；选择“处置”时新增 `存放地点`；`领用` 没有额外条件字段。
 
 ## 2. 预算查询与校验
 

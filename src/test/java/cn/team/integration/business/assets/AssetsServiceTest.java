@@ -138,13 +138,15 @@ class AssetsServiceTest {
                 "转入部门", Map.of("name", "DEPT002"),
                 "新责任人", "USER003",
                 "存放地点", "LOCATION-A",
-                "明细", List.of(Map.of("资产编码", "FA001", "资产名称", "Laptop", "数量", 1)))));
+                "明细", List.of(Map.of("资产名称", "Laptop", "型号", "MODEL-A", "数量", 1)))));
         assertThat(transfer.fields().get("actionType")).isEqualTo("CHANGE");
         assertThat(transfer.target().formId()).isEqualTo("ASSET_CHANGE");
         assertThat(transfer.fields())
                 .containsEntry("转入部门", Map.of("name", "DEPT002"))
                 .containsEntry("新责任人", "USER003")
                 .containsEntry("存放地点", "LOCATION-A");
+        assertThat(transfer.lines()).singleElement()
+                .satisfies(line -> assertThat(line).containsEntry("assetName", "Laptop"));
 
         DocumentRequest disposal = service.mapDocument(asset(Map.of(
                 "申请类型", "处置",
@@ -164,7 +166,7 @@ class AssetsServiceTest {
                 "actionType", "TRANSFER", "assetName", "Laptop", "quantity", 1))))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> service.mapDocument(asset(Map.of(
-                "actionType", "CHANGE", "assetName", "Laptop", "changeReason", "reason",
+                "actionType", "CHANGE", "changeReason", "reason",
                 "changes", Map.of("userCode", "USER002")))))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> service.mapDocument(asset(Map.of(
