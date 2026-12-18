@@ -1,0 +1,74 @@
+# B 财务模块联调说明
+
+费用报销分为差旅、会议／培训和综合类，支付申请走独立业务类型。B 模块基于 A 的 `e15da47` 开发。公共 Mock 入口把财务审批交给 B 映射和登记发票，单号查询、状态记录和重复事件处理沿用 A 的同步服务。
+
+## 模拟接口
+
+| 操作 | 路径 | 入参或返回 |
+| --- | --- | --- |
+| 审批事件 | POST /mock/sync/events | 使用 examples/approvals.json 的 EXPENSE 或 PAYMENT 对象。通过后返回 SAVED 和模拟单号。 |
+| 查询结果 | GET /mock/sync/{instanceId} | 查询同步状态和单号。 |
+| 查询单据 | GET /mock/documents/{documentNo} | `source.fields` 为表头，`source.lines` 为明细。 |
+| 校验票号 | POST /mock/finance/invoices/check | 接收 instanceId 和字符串数组 invoiceNumbers，成功返回 available。 |
+| 从文本提取并校验 | POST /mock/finance/invoices/extract-and-check | 接收 instanceId 和 text，成功返回 invoiceNumber、available。每次传一张发票的识别文本。 |
+
+发票预检查询当前台账，建单事务通过数据库唯一约束登记票号。报销与支付共用台账。相同审批重投复用已有单号，跨审批重复票号及同一请求内重复票号返回 HTTP 409。审批通过建单后收到撤销或拒绝时进入 REVIEW_REQUIRED，模拟台账保留已登记票号。当前文本识别接受有标签的 8 位或 20 位数字，票号作为字符串保留前导零。此接口供模拟上传环节调用，真实附件下载、OCR、历史台账和撤销后票号处理需在正式规则确定后接入。
+
+## 模拟字段
+
+字段名属于本模块的模拟契约。A 的两组原样例仍可提交。输入中的 `fields.details` 会转换为 A 新契约的 `DocumentRequest.lines`，并按明细合计校验申请总金额。目标单据标识 `target` 暂留空，正式映射需以飞书审批控件 ID 和金蝶 AI 星空测试账套的接口字段为准。
+
+| 业务 | 甲方截图中的明细 | 本次模拟支持 |
+| --- | --- | --- |
+| 差旅报销 | 交通费、住宿费、其他费用、行程，以及表头补助 | `expenseType=TRAVEL`，保留行程和人数，以及 `mealAllowance`、`localTransportAllowance`、`additionalExpenseAmount` 等单独金额 |
+| 会议／培训报销 | 费用类型、金额 | `expenseType=MEETING_TRAINING`，明细用 `expenseCategory`、`amount` |
+| 综合报销 | 费用项目、事由、发生日期、金额 | `expenseType=GENERAL`，明细用 `expenseItem`、`amount`，可保留 `expenseDate`、`businessPurpose` |
+| 支付申请 | 费用项目、付款事由、付款金额、银行账户、付款日期和付款控制 | 明细用 `expenseItem`、`paymentReason`、`amount`。顶层接受演示账户引用 `bankAccountRef`，兼容旧样例的 `supplierCode`，并可保留 `paymentDate` 和归一化后的 `paymentControl` 文本 |
+
+报销和支付可保留关联审批引用 `relatedApprovalRefs`，表头与明细均可保留附件引用 `attachmentRefs`。引用使用合成标识，`bankAccountRef` 不存银行账号。差旅填写独立的正数补助或额外费用时，模拟版分别保留这些金额与行明细，并暂缓核对申请总额和明细合计。正式校验须采用甲方确认的总额公式和金蝶入单规则。
+
+飞书桌面端已打开差旅、会议／培训、综合和支付四套金蝶测试模板，其中会议与培训共用一套。现有《审批数据表》提供报销和支付费用项目名称，真实金蝶编码仍需对照。飞书审批实例的控件 ID、实际返回结构、账户与收款方关联、附件读取方式和金蝶目标字段，以脱敏审批详情及测试账套接口样例为准。
+
+### 会议／培训报销页面字段
+
+| 位置 | 页面上核对到的字段 | B 模拟数据中的字段 |
+| --- | --- | --- |
+| 表头 | 提交人、提交后生成的流水号、关联审批、报销事由（必填）、是否需要相关领导审批（必填）、附件、是否为他人代提交（必填） | `applicantId`、`approvalSerialNo`、`relatedApprovalRefs`、`expenseReason`、`requiresLeaderApproval`、`attachmentRefs`、`submittedOnBehalf` |
+| 费用明细 | 费用类型（必填）、金额（必填，页面为人民币）、备注、附件，可添加多行 | `details[].expenseCategory`、`details[].amount`、`details[].remark`、`details[].attachmentRefs` |
+| 合计 | 总金额 | `fields.amount`，有明细时模拟版校验合计 |
+
+费用类型下拉显示住宿费、伙食费、场地租赁费、资料杂费费、专家评审费、专家往返交通费、其它。两个审批相关的下拉均显示「是」和「否」。模拟版将这两个显示值转换为布尔值，也接受已转换的布尔值。旧模拟样例仍可省略新字段。费用类型显示名称可直接用于模拟，金蝶费用项目编码待真实样单确认。
+
+以上清单覆盖空白表单可见区域。流水号、选项值、代提交人和条件字段的实际接口结构，仍需用已提交的脱敏审批详情核对。
+
+以下为合成的支付申请。运行 `mvn package` 并启动 `target/integration-0.1.0.jar` 后，可将样例提交到审批事件接口。运行 `python examples/verify_sync.py` 也会依次测试四种财务场景。
+
+```json
+{
+  "instanceId": "FS-PAYMENT-FINANCE-DEMO",
+  "businessType": "PAYMENT",
+  "status": "APPROVED",
+  "applicantId": "DEMO_USER",
+  "fields": {
+    "amount": 800,
+    "currency": "CNY",
+    "bankAccountRef": "DEMO-BANK-ACCOUNT",
+    "paymentDate": "2026-12-16",
+    "invoiceNumbers": ["01234567890123456789"],
+    "details": [
+      {"expenseItem": "DEMO_SERVICE", "paymentReason": "联调演示", "amount": 800}
+    ]
+  }
+}
+```
+
+## 真实联调所需资料
+
+| 提供方 | 资料及需确认事项 |
+| --- | --- |
+| 甲方飞书管理员 | 提供已找到的四套模板的审批定义与脱敏实例 JSON，含明细、选项值、附件、人员部门数据及通过／撤销等状态样例。请在普通版租户验证原生审批上传附件时能否触发外部校验并及时拦截。如需其他填单入口，由甲方确认。 |
+| 甲方金蝶管理员或实施方 | 金蝶 AI 星空测试账套的开通模块和接口权限，费用报销和支付目标单据的 `formId`、单据子类型编码、保存／查询 API 及脱敏成功样例。请确认支付是采购付款申请、其他应付类还是按场景分流，飞书审批通过后金蝶处理到保存、提交还是审核。提供费用项目、供应商、人员、部门、组织及收款账户的编码对照。 |
+| 甲方财务 | 同一发票能否关联多单、跨业务或账套的查重范围、历史来源、撤销释放时点、识别失败及无票是否允许提交。提供脱敏的发票文件、典型重复样单和真实金蝶目标样单。 |
+| A | 转交团队已取得的 B 相关脱敏字段和测试结果。请明确真实审批事件分发、字段归一化、附件下载、提交前校验入口和金蝶调用的公共契约。密钥通过部署环境配置。 |
+| A、D | D 的开发分支已经有 `BudgetService.check(BudgetQuery, requestedAmount, currency)`。请确认合入时间、飞书提交前的调用入口，以及报销按哪些维度和金额口径校验。预算占用、撤销释放及接口不可用时的动作需由甲方确认。 |
+| C | 如甲方确认付款申请须关联采购订单或其他采购单，提供关联单据编号的来源与查询约定。 |
