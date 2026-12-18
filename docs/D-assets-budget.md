@@ -1,6 +1,6 @@
 # D 模块：固定资产与预算
 
-本模块负责固定资产领用、变更、处置，以及预算查询、联动校验和字段映射。已支持甲方 2026-12-15 资料来源中的飞书固定资产申请字段（“申请类型”和“明细”多行）；金蝶侧固定资产单据仍待确认（甲方文档标注“需要探讨一下”），预算数据仍为模拟数据。
+本模块负责固定资产领用、变更、处置，以及预算查询、联动校验和字段映射。已支持甲方 2026-12-15 资料来源中的飞书固定资产申请字段（“申请类型”和“明细”多行）；金蝶侧目标单据已确认：领用 → 资产申请单、转移 → 资产变更单、处置 → 清理申请单（2026-12-18），FormId 和接口字段仍待提供；预算数据仍为模拟数据。
 
 本分支只新增 `business/assets` 下的业务代码、测试和样例，没有修改公共集成层的代码；另有一个测试用于验证 `ApprovalSync.receive` 与 D 模块映射的接入方式。
 
@@ -10,17 +10,17 @@
 
 支持 `businessType=ASSET` 的三类申请。`actionType` 不区分大小写，也接受飞书表单中的 `申请类型` 中文值：`领用`、`转移`（兼容 `变更`）、`处置`。
 
-| actionType | 必填字段 | 映射目标（模拟占位） |
+| actionType | 必填字段 | 金蝶目标单据（FormId 仍为模拟占位） |
 | --- | --- | --- |
-| `REQUISITION`（领用） | `assetName` 或 `assetCode`；`quantity` 为正整数 | `ASSET_REQUISITION` |
-| `CHANGE`（转移/变更） | `assetName` 或 `assetCode`；`changeReason`；实际表单字段 `转入部门`、`新责任人`、`存放地点`，或兼容旧 Mock 的非空 `changes` | `ASSET_CHANGE` |
-| `DISPOSAL`（处置） | `assetName` 或 `assetCode`；实际表单字段 `存放地点`，或兼容旧 Mock 的 `disposalMethod`+`disposalReason` | `ASSET_DISPOSAL` |
+| `REQUISITION`（领用） | `assetName` 或 `assetCode`；`quantity` 为正整数 | 资产申请单（占位 `ASSET_REQUISITION`） |
+| `CHANGE`（转移/变更） | `assetName` 或 `assetCode`；`changeReason`；实际表单字段 `转入部门`、`新责任人`、`存放地点`，或兼容旧 Mock 的非空 `changes` | 资产变更单（占位 `ASSET_CHANGE`） |
+| `DISPOSAL`（处置） | `assetName` 或 `assetCode`；实际表单字段 `存放地点`，或兼容旧 Mock 的 `disposalMethod`+`disposalReason` | 清理申请单（占位 `ASSET_DISPOSAL`） |
 
 补充约定：
 
 - 为兼容现有 `examples/approvals.json` 中的 ASSET 样例，缺少 `actionType` 时按 `REQUISITION` 处理。
 - 输出沿用原审批字段，并将 `actionType` 统一为大写；`lines` 中放入每行资产信息（`assetCode`、`assetName`、`model`、`quantity`、`expectedUseTime`、`useDepartment`、`responsiblePerson`，有值才放）。
-- `DocumentTarget.formId` 目前是模拟占位，`billTypeCode` 留空，需以金蝶测试账套实际表单标识为准。
+- `DocumentTarget.formId` 目前仍是模拟占位，`billTypeCode` 留空；目标单据已确认，实际 FormId 待金蝶测试账套提供后替换。
 - 校验失败抛出 `IllegalArgumentException`；非 ASSET 类型（包括 BUDGET）返回 `null`。
 - 样例见 `examples/d-assets-budget-samples.json`。
 
@@ -43,6 +43,14 @@
 - `line` 中的 `model`、`expectedUseTime`、`useDepartment`、`responsiblePerson` 原样传递，不强制转换类型。
 - “明细”中的名称/部门/责任人字段目前只支持中文标签和上述英文字段名；如果实际 Feishu API 使用控件 ID，需要 A 提供样例后补充映射。
 - 2026-12-16 已从测试表单确认：选择“转移”时新增 `变更原因`、`转入部门`、`新责任人`、`存放地点`；选择“处置”时新增 `存放地点`；`领用` 没有额外条件字段。
+
+### 金蝶目标单据（2026-12-18 确认）
+
+- 领用 → 资产申请单；
+- 转移 → 资产变更单；
+- 处置 → 清理申请单。
+
+测试环境已观察到：资产变更单支持把 `使用部门`、`使用人`、`存放地点` 作为变更项目，并显示变更前/变更后列。仍待甲方/A 提供三张单据的实际 FormId、接口字段文档、多行资产的处理规则、变更前值来源以及测试账号权限/样单。
 
 ## 2. 预算查询与校验
 
@@ -90,7 +98,7 @@ B/C 可以直接注入 `BudgetService` 调用 `check(BudgetQuery, amount, curren
 
 - 本分支在 `pom.xml` 增加了 `spring-boot-starter-test`（`test` scope），用于单元测试。如团队有统一测试依赖安排，可在合并时调整。
 - 需要 A 确认的真实字段：飞书审批数据进入 `Approval.fields` 时字段键是中文标签、控件 ID 还是统一英文键；需提供一份固定资产申请的脱敏原始样单。
-- 需要甲方确认的真实字段：固定资产 `FormId`/单据子类型，以及 `存放地点`、`转入部门`、`新责任人` 等字段在金蝶中的映射；预算维度、预算年度/期间格式、币种及金额口径。
+- 需要甲方/A 提供的内容：资产申请单、资产变更单、清理申请单的 FormId 和接口字段文档；飞书 `存放地点`、`转入部门`、`新责任人` 等字段到金蝶的实际映射；预算维度、预算年度/期间格式、币种及金额口径。
 
 ## 4. 测试
 
