@@ -13,9 +13,12 @@ import cn.team.integration.Models.*;
 class MockClients implements FeishuClient, KingdeeClient {
     private final JdbcTemplate db;
     private final ObjectMapper json;
-    MockClients(JdbcTemplate db, ObjectMapper json) {
+    private final cn.team.integration.business.supply.MockInventoryService inventory;
+    MockClients(JdbcTemplate db, ObjectMapper json,
+            cn.team.integration.business.supply.MockInventoryService inventory) {
         this.db = db;
         this.json = json;
+        this.inventory = inventory;
     }
 
     Approval trigger(Approval a) {
@@ -30,8 +33,10 @@ class MockClients implements FeishuClient, KingdeeClient {
         return read("SELECT payload FROM mock_approval WHERE instance_id=?", id, Approval.class).orElseThrow();
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public Document save(DocumentRequest request) { return insert(request, null); }
 
+    @org.springframework.transaction.annotation.Transactional
     public Document saveForApproval(DocumentRequest request) { return insert(request, request.instanceId()); }
 
     public Optional<Document> findByApproval(String id) {
@@ -44,6 +49,7 @@ class MockClients implements FeishuClient, KingdeeClient {
         var doc = new Document("MOCK-" + UUID.randomUUID(), request, "SAVED");
         db.update("INSERT INTO mock_document(document_no,external_ref,payload) VALUES(?,?,?)",
                 doc.documentNo(), ref, encode(doc));
+        if (request.businessType() == Business.INVENTORY) inventory.apply(request, doc.documentNo());
         return doc;
     }
 

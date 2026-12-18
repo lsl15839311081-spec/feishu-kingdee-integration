@@ -36,6 +36,10 @@ class MockApi {
     Document document(@PathVariable String no) { return mock.getDocument(no); }
 
     record ErrorBody(String code, String message) {}
+    @ExceptionHandler(cn.team.integration.business.supply.MockInventoryService.InsufficientStock.class)
+    ResponseEntity<ErrorBody> insufficientStock() {
+        return ResponseEntity.status(409).body(new ErrorBody("INSUFFICIENT_STOCK", "可用库存不足，整单未出库"));
+    }
     @ExceptionHandler({IllegalArgumentException.class, HttpMessageNotReadableException.class})
     ResponseEntity<ErrorBody> invalid() {
         return ResponseEntity.badRequest().body(new ErrorBody("INVALID_INPUT", "Check required fields, enum values and JSON syntax"));
