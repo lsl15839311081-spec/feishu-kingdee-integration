@@ -92,8 +92,12 @@ public class ApprovalSync {
             if (existing.isPresent()) {
                 var doc = existing.get();
                 journal.recordDocument(approval, doc);
+                boolean unchanged = request != null && doc.source().equals(request);
+                if (approval.businessType() == Business.PROCUREMENT || approval.businessType() == Business.INVENTORY)
+                    unchanged = doc.source().fields().getOrDefault("sourceApprovalFields", doc.source().fields())
+                            .equals(approval.fields());
                 return finish(attempt, approval,
-                        request != null && doc.source().equals(request) ? "SAVED" : "REVIEW_REQUIRED",
+                        unchanged ? "SAVED" : "REVIEW_REQUIRED",
                         doc.documentNo(), null, started);
             }
             if (request == null)
