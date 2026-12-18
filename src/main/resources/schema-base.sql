@@ -1,0 +1,130 @@
+-- Shared integration tables. External identifiers are stored as strings.
+-- Use utf8mb4 with a case-sensitive collation in MySQL.
+CREATE TABLE IF NOT EXISTS approval_record (
+    instance_id VARCHAR(128) PRIMARY KEY,
+    approval_code VARCHAR(128),
+    business_type VARCHAR(32) NOT NULL,
+    applicant_id VARCHAR(128) NOT NULL,
+    approval_status VARCHAR(32) NOT NULL,
+    raw_payload LONGTEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_approval_status (business_type, approval_status, updated_at)
+);
+
+CREATE TABLE IF NOT EXISTS document_relation (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    instance_id VARCHAR(128) NOT NULL,
+    kingdee_organization_code VARCHAR(128) NOT NULL,
+    kingdee_form_id VARCHAR(128) NOT NULL,
+    document_no VARCHAR(128) NOT NULL,
+    kingdee_document_id VARCHAR(128),
+    document_status VARCHAR(32),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_relation_approval FOREIGN KEY (instance_id)
+        REFERENCES approval_record (instance_id),
+    CONSTRAINT uq_document_relation UNIQUE
+        (instance_id, kingdee_organization_code, kingdee_form_id, document_no),
+    INDEX idx_relation_document (kingdee_organization_code, kingdee_form_id, document_no)
+);
+
+CREATE TABLE IF NOT EXISTS field_mapping (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    business_type VARCHAR(32) NOT NULL,
+    direction VARCHAR(24) NOT NULL,
+    approval_code VARCHAR(128) NOT NULL,
+    kingdee_form_id VARCHAR(128) NOT NULL,
+    bill_type_code VARCHAR(64) NOT NULL DEFAULT '',
+    source_path VARCHAR(128) NOT NULL,
+    target_path VARCHAR(128) NOT NULL,
+    transform_rule TEXT,
+    required_flag BOOLEAN NOT NULL DEFAULT FALSE,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_field_mapping UNIQUE
+        (business_type, direction, approval_code, kingdee_form_id, bill_type_code, source_path, target_path)
+);
+
+CREATE TABLE IF NOT EXISTS organization_mapping (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    mapping_type VARCHAR(32) NOT NULL,
+    feishu_id VARCHAR(128) NOT NULL,
+    kingdee_organization_code VARCHAR(128) NOT NULL,
+    kingdee_code VARCHAR(128) NOT NULL,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_organization_mapping UNIQUE
+        (mapping_type, feishu_id, kingdee_organization_code),
+    INDEX idx_organization_kingdee (mapping_type, kingdee_organization_code, kingdee_code)
+);
+
+-- Shared by the material reader and the Feishu Bitable writer.
+CREATE TABLE IF NOT EXISTS material_mapping (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    organization_code VARCHAR(128) NOT NULL,
+    material_code VARCHAR(128) NOT NULL,
+    bitable_app_token VARCHAR(128) NOT NULL,
+    bitable_table_id VARCHAR(128) NOT NULL,
+    bitable_record_id VARCHAR(128) NOT NULL,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    last_synced_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_material_mapping UNIQUE
+        (organization_code, material_code, bitable_app_token, bitable_table_id),
+    CONSTRAINT uq_material_record UNIQUE
+        (bitable_app_token, bitable_table_id, bitable_record_id)
+);
+
+CREATE TABLE IF NOT EXISTS sync_task (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    task_key VARCHAR(192) NOT NULL UNIQUE,
+    instance_id VARCHAR(128),
+    task_type VARCHAR(32) NOT NULL,
+    source_system VARCHAR(32) NOT NULL,
+    target_system VARCHAR(32) NOT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+    retry_count INT NOT NULL DEFAULT 0,
+    next_retry_at TIMESTAMP NULL,
+    request_payload LONGTEXT,
+    last_error TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_task_approval FOREIGN KEY (instance_id)
+        REFERENCES approval_record (instance_id),
+    CONSTRAINT chk_task_retry_count CHECK (retry_count >= 0),
+    INDEX idx_task_schedule (status, next_retry_at),
+    INDEX idx_task_instance (instance_id)
+);
+
+CREATE TABLE IF NOT EXISTS sync_log (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    task_id BIGINT NOT NULL,
+    attempt_no INT NOT NULL,
+    operation VARCHAR(128) NOT NULL,
+    outcome VARCHAR(32) NOT NULL,
+    http_status INT,
+    external_code VARCHAR(128),
+    error_message TEXT,
+    duration_ms BIGINT,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_log_task FOREIGN KEY (task_id) REFERENCES sync_task (id),
+    CONSTRAINT chk_log_attempt CHECK (attempt_no >= 1),
+    CONSTRAINT chk_log_duration CHECK (duration_ms >= 0),
+    INDEX idx_log_task_time (task_id, created_at),
+    INDEX idx_log_outcome_time (outcome, created_at)
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    actor_id VARCHAR(128) NOT NULL,
+    action VARCHAR(64) NOT NULL,
+    target_type VARCHAR(64) NOT NULL,
+    target_id VARCHAR(192),
+    outcome VARCHAR(32) NOT NULL,
+    details TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_audit_actor_time (actor_id, created_at),
+    INDEX idx_audit_target_time (target_type, target_id, created_at)
+);

@@ -59,6 +59,36 @@ Invoke-RestMethod "http://127.0.0.1:8080/mock/sync/$($sample.instanceId)"
 
 若使用独立 MySQL 8 测试库，请设置 `MYSQL_URL`、`MYSQL_USER`、`MYSQL_PASSWORD` 环境变量，并以 `--spring.profiles.active=mysql` 启动。表结构见 [schema.sql](src/main/resources/schema.sql)。GitHub Actions 也会在 MySQL 中运行相同的模拟验收。数据库切换只涉及项目本身的记录存储。
 
+## 数据库结构
+
+MySQL 8.4 使用独立数据库 `integration_mock`，字符集为 `utf8mb4`，排序规则建议使用 `utf8mb4_0900_bin`，以保留飞书和金蝶外部标识的大小写区别。应用启动时会依次执行 [schema.sql](src/main/resources/schema.sql) 和 [schema-base.sql](src/main/resources/schema-base.sql)，两个脚本均可重复执行。
+
+| 公共数据表 | 用途 |
+|---|---|
+| `approval_record` | 按飞书审批实例 ID 保存审批类型、申请人、状态和审批详情 |
+| `document_relation` | 保存审批与金蝶目标组织、表单、单号和单据状态的对应关系，支持一份审批关联多张单据 |
+| `field_mapping` | 按业务、同步方向、审批模板、金蝶表单及子类型保存字段路径和转换规则 |
+| `organization_mapping` | 保存飞书人员、部门或组织标识与金蝶对应组织内编码 |
+| `material_mapping` | 保存金蝶组织及物料编码与飞书多维表格记录标识，用于重复同步时定位记录 |
+| `sync_task` | 保存任务幂等键、来源、目标、状态、重试次数和计划重试时间 |
+| `sync_log` | 保存每次任务调用的结果、错误、耗时和发生时间 |
+| `audit_log` | 保存网页管理端查询、重试及配置修改等操作记录 |
+
+在空 MySQL 测试库中，也可从仓库根目录按顺序执行：
+
+```bash
+mysql -u integration -p integration_mock < src/main/resources/schema.sql
+mysql -u integration -p integration_mock < src/main/resources/schema-base.sql
+```
+
+协作约定：
+
+- A 维护公共表结构；B、C、D 在确认实际接口字段、业务规则后提供映射配置及本模块新增表的脚本。B 的发票台账 `finance_invoice` 已在财务分支定义，随财务模块合入。
+- 字段映射方向采用 `FEISHU_TO_KINGDEE` 或 `KINGDEE_TO_FEISHU`。字段路径应引用实际接口标识，明细行可用数组路径表示。单据子类型未使用时填空字符串。
+- 组织映射类型采用 `PERSON`、`DEPARTMENT` 或 `ORGANIZATION`。物料映射以金蝶组织、物料编码与目标飞书表格共同确定。
+- 审批和任务关联通过外键维护；任务幂等键按具体事件或物料同步操作生成。更新记录时由应用同时写入 `updated_at`。日志记录错误摘要和必要的业务标识，避免存储访问令牌、密钥等凭证。
+- 当前模拟业务仍使用 `mock_approval`、`mock_document` 和 `sync_record`。公共表已定义，审批落库、任务调度和网页查询将在后续公共服务开发中接入。
+
 ## 企业环境联调
 
 甲方已提供产品版本、测试账号和字段参考。首轮验证一条真实飞书审批通知能否到达中间服务并在金蝶测试环境查回单号，同时验证一条金蝶测试物料能否经多维表格更新到飞书审批选项。各模块再依据测试结果确认字段映射、单据状态和异常规则。项目按源码交付，Linux 作为优先部署环境。
