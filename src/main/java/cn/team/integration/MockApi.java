@@ -14,10 +14,23 @@ class MockApi {
     private final MockClients mock;
     private final ApprovalSync sync;
     private final MockApprovalEvents events;
-    MockApi(MockClients mock, ApprovalSync sync, MockApprovalEvents events) {
+    private final cn.team.integration.business.supply.FeishuProcurementAdapter procurement;
+    MockApi(MockClients mock, ApprovalSync sync, MockApprovalEvents events,
+            cn.team.integration.business.supply.FeishuProcurementAdapter procurement) {
         this.mock = mock;
         this.sync = sync;
         this.events = events;
+        this.procurement = procurement;
+    }
+    @PostMapping("/feishu/procurement/preview")
+    Approval previewProcurement(@RequestBody com.fasterxml.jackson.databind.JsonNode input,
+            @RequestParam(name="applicantId", required=false) String applicantId) {
+        return procurement.normalize(input, applicantId);
+    }
+    @PostMapping("/feishu/procurement/sync")
+    ApprovalSync.Result receiveProcurement(@RequestBody com.fasterxml.jackson.databind.JsonNode input,
+            @RequestParam(name="applicantId", required=false) String applicantId) {
+        return events.receive(procurement.normalize(input, applicantId), false);
     }
     @PostMapping("/sync/events")
     ApprovalSync.Result dispatch(@RequestBody Approval input,

@@ -27,7 +27,8 @@
     "applicantId": "USER001",
     "fields": {
       "materialCode": "MAT001",
-      "quantity": 5
+      "quantity": 5,
+      "expectedDeliveryDate": "2026-12-20"
     }
   },
   "INVENTORY": {
