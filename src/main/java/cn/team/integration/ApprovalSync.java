@@ -56,12 +56,18 @@ class ApprovalSync {
                     existing.map(Document::documentNo).orElse(null));
         if (existing.isPresent()) {
             var doc = existing.get();
-            return update(approval, doc.source().fields().equals(approval.fields()) ? "SAVED" : "REVIEW_REQUIRED",
+            Object original = doc.source().fields();
+            if (approval.businessType() == Business.PROCUREMENT)
+                original = doc.source().fields().getOrDefault("sourceApprovalFields", doc.source().fields());
+            return update(approval, original.equals(approval.fields()) ? "SAVED" : "REVIEW_REQUIRED",
                     doc.documentNo());
         }
-        if (approval.businessType() != Business.EXPENSE)
+        if (approval.businessType() != Business.EXPENSE && approval.businessType() != Business.PROCUREMENT)
             return update(approval, "AWAITING_MODULE", null);
-        var doc = kingdee.saveForApproval(new DocumentRequest(id, approval.businessType(), approval.fields()));
+        var request = approval.businessType() == Business.PROCUREMENT
+                ? supply.procurementRequest(approval)
+                : new DocumentRequest(id, approval.businessType(), approval.fields());
+        var doc = kingdee.saveForApproval(request);
         return lostResponse ? update(approval, "UNKNOWN", null) : update(approval, "SAVED", doc.documentNo());
     }
 
