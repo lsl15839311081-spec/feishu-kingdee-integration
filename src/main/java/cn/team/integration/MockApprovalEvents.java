@@ -22,11 +22,7 @@ class MockApprovalEvents {
     public ApprovalSync.Result receive(Approval approval, boolean simulateLostResponse) {
         sync.lock(approval);
         mock.trigger(approval);
-        boolean loseResponse = simulateLostResponse && mock.findByApproval(approval.instanceId()).isEmpty();
-        var result = sync.processLocked(approval, this::mapExpense);
-        if (loseResponse && "SAVED".equals(result.syncStatus()))
-            return sync.update(approval, "UNKNOWN", null);
-        return result;
+        return sync.processLocked(approval, this::mapExpense, simulateLostResponse);
     }
 
     private DocumentRequest mapExpense(Approval approval) {
