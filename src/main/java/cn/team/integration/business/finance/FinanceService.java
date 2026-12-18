@@ -7,6 +7,7 @@ import cn.team.integration.Models.Business;
 import cn.team.integration.Models.DocumentRequest;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,7 +58,11 @@ public class FinanceService {
             }
             fields.put("expenseType", expenseType);
             copyText(source, fields, "currency");
-            copyOptionalText(source, fields, "expenseReason");
+            copyOptionalText(source, fields, "expenseReason", "applicationDate",
+                    "expenseCompanyCode", "expenseDepartmentCode");
+            if (source.containsKey("payees")) {
+                fields.put("payees", mapPayees(source.get("payees")));
+            }
             if ("MEETING_TRAINING".equals(expenseType)) {
                 copyOptionalText(source, fields, "approvalSerialNo");
                 copyOptionalYesNo(source, fields, "requiresLeaderApproval");
@@ -70,25 +75,49 @@ public class FinanceService {
             }
         }
         boolean hasTravelExtras = false;
+        BigDecimal includedTravelAmount = BigDecimal.ZERO;
         if ("TRAVEL".equals(expenseType)) {
-            copyOptionalText(source, fields, "travelRequestRef", "projectName", "additionalExpenseReason");
+            copyOptionalText(source, fields, "travelRequestRef", "projectName",
+                    "additionalExpenseReason", "travelTypeCode");
             for (String key : TRAVEL_EXTRAS) {
                 if (source.containsKey(key) && copyNonnegativeAmount(source, fields, key).signum() > 0) {
                     hasTravelExtras = true;
                 }
             }
+            if (hasTravelExtras || source.containsKey("includedTravelExtras")) {
+                includedTravelAmount = mapIncludedTravelExtras(source, fields);
+            }
         }
-        // Keep separately entered travel amounts without assuming how the customer's form totals them.
-        BigDecimal expectedDetailTotal = hasTravelExtras ? null : amount;
-        var lines = source.containsKey("details")
-                ? mapDetails(source.get("details"), expenseType, expectedDetailTotal)
-                : List.<Map<String, Object>>of();
+        BigDecimal expectedDetailTotal = amount.subtract(includedTravelAmount);
+        List<Map<String, Object>> lines = List.of();
+        if (source.containsKey("details")) {
+            lines = mapDetails(source.get("details"), expenseType, expectedDetailTotal, hasTravelExtras);
+        } else if (hasTravelExtras && expectedDetailTotal.signum() != 0) {
+            throw new IllegalArgumentException("Detail amounts and included travel extras must match the approval amount");
+        }
         fields.put("invoiceNumbers", FinanceInvoices.numbers(source.getOrDefault("invoiceNumbers", List.of())));
         // The target remains unset until the customer's test-account form identifiers are confirmed.
         return new DocumentRequest(approval.instanceId(), approval.businessType(), fields, null, lines);
     }
 
-    private static List<Map<String, Object>> mapDetails(Object value, String expenseType, BigDecimal expected) {
+    private static BigDecimal mapIncludedTravelExtras(Map<String, Object> source, Map<String, Object> fields) {
+        if (!(source.get("includedTravelExtras") instanceof List<?> included)) {
+            throw new IllegalArgumentException("Specify includedTravelExtras when separate travel amounts are provided");
+        }
+        var selected = new HashSet<String>();
+        for (Object entry : included) {
+            String key = requiredText(entry, "includedTravelExtras entry");
+            if (!TRAVEL_EXTRAS.contains(key) || !fields.containsKey(key) || !selected.add(key)) {
+                throw new IllegalArgumentException("includedTravelExtras must contain distinct travel amount fields present on the approval");
+            }
+        }
+        var ordered = TRAVEL_EXTRAS.stream().filter(selected::contains).toList();
+        fields.put("includedTravelExtras", ordered);
+        return ordered.stream().map(key -> decimal(fields.get(key))).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static List<Map<String, Object>> mapDetails(Object value, String expenseType, BigDecimal expected,
+                                                        boolean hasTravelExtras) {
         if (!(value instanceof List<?> rows) || rows.isEmpty()) {
             throw new IllegalArgumentException("details must be a nonempty array");
         }
@@ -106,7 +135,7 @@ public class FinanceService {
                         subtotal = subtotal.add(copyNonnegativeAmount(input, detail, field));
                     }
                 }
-                if (subtotal.signum() == 0 && expected != null) {
+                if (subtotal.signum() == 0 && !hasTravelExtras) {
                     throw new IllegalArgumentException("A travel detail must have a positive subtotal");
                 }
                 copyOptionalText(input, detail, "departureDate", "departureLocation", "arrivalDate",
@@ -123,8 +152,12 @@ public class FinanceService {
                 copyText(input, detail, "MEETING_TRAINING".equals(expenseType) ? "expenseCategory" : "expenseItem");
                 if (expenseType == null) {
                     copyText(input, detail, "paymentReason");
-                } else if ("GENERAL".equals(expenseType)) {
-                    copyOptionalText(input, detail, "expenseDate", "businessPurpose");
+                } else {
+                    copyOptionalText(input, detail, "expenseItemCode", "expenseDate");
+                    copyOptionalAmounts(input, detail, "amountExcludingTax", "taxAmount", "taxRate");
+                    if ("GENERAL".equals(expenseType)) {
+                        copyOptionalText(input, detail, "businessPurpose");
+                    }
                 }
                 total = total.add(positiveAmount(input.get("amount")));
                 detail.put("amount", input.get("amount"));
@@ -133,10 +166,28 @@ public class FinanceService {
             copyReferences(input, detail, "attachmentRefs");
             details.add(detail);
         }
-        if (expected != null && total.compareTo(expected) != 0) {
-            throw new IllegalArgumentException("Detail amounts must match the approval amount");
+        if (total.compareTo(expected) != 0) {
+            throw new IllegalArgumentException("Detail amounts and any included travel extras must match the approval amount");
         }
         return details;
+    }
+
+    private static List<Map<String, Object>> mapPayees(Object value) {
+        if (!(value instanceof List<?> rows)) {
+            throw new IllegalArgumentException("payees must be an array");
+        }
+        var payees = new ArrayList<Map<String, Object>>(rows.size());
+        for (Object row : rows) {
+            if (!(row instanceof Map<?, ?> input)) {
+                throw new IllegalArgumentException("Each payee must be an object");
+            }
+            Map<String, Object> payee = new LinkedHashMap<>();
+            copyText(input, payee, "payeeRef");
+            copyOptionalText(input, payee, "paymentMethod");
+            copyOptionalAmounts(input, payee, "amount");
+            payees.add(payee);
+        }
+        return payees;
     }
 
     private static void copyText(Map<?, ?> source, Map<String, Object> target, String key) {
@@ -187,6 +238,14 @@ public class FinanceService {
         }
         target.put(key, source.get(key));
         return value;
+    }
+
+    private static void copyOptionalAmounts(Map<?, ?> source, Map<String, Object> target, String... keys) {
+        for (String key : keys) {
+            if (source.containsKey(key)) {
+                copyNonnegativeAmount(source, target, key);
+            }
+        }
     }
 
     static String requiredText(Object value, String field) {
