@@ -8,6 +8,8 @@ import java.util.function.Function;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class ApprovalSync {
@@ -19,14 +21,16 @@ public class ApprovalSync {
     private final FinanceService finance;
     private final SupplyService supply;
     private final AssetsService assets;
+    private final ApprovalJournal journal;
 
     ApprovalSync(JdbcTemplate db, KingdeeClient kingdee,
-                 FinanceService finance, SupplyService supply, AssetsService assets) {
+                 FinanceService finance, SupplyService supply, AssetsService assets, ApprovalJournal journal) {
         this.db = db;
         this.kingdee = kingdee;
         this.finance = finance;
         this.supply = supply;
         this.assets = assets;
+        this.journal = journal;
     }
 
     @Transactional
@@ -48,35 +52,94 @@ public class ApprovalSync {
     }
 
     Result processLocked(Approval event, Function<Approval, DocumentRequest> mapDocument) {
+        return processLocked(event, mapDocument, false);
+    }
+
+    Result processLocked(Approval event, Function<Approval, DocumentRequest> mapDocument,
+                         boolean simulateLostResponse) {
+        var attempt = journal.begin(event);
         String id = event.instanceId();
-        Approval approval = switch (event.businessType()) {
-            case EXPENSE, PAYMENT -> finance.loadApproval(id);
-            case PROCUREMENT, INVENTORY -> supply.loadApproval(id);
-            case ASSET, BUDGET -> assets.loadApproval(id);
-        };
-        if (!id.equals(approval.instanceId()) || event.businessType() != approval.businessType())
-            throw new IllegalArgumentException("Approval details do not match the event");
-        // Always reconcile before attempting another save.
-        var existing = kingdee.findByApproval(id);
-        if (approval.status() != ApprovalStatus.APPROVED)
-            return update(approval, existing.isPresent() ? "REVIEW_REQUIRED" : "SKIPPED",
-                    existing.map(Document::documentNo).orElse(null));
-        var request = mapDocument.apply(approval);
-        if (existing.isPresent()) {
-            var doc = existing.get();
-            boolean unchanged = request != null && doc.source().equals(request);
-            if (approval.businessType() == Business.PROCUREMENT)
-                unchanged = doc.source().fields().getOrDefault("sourceApprovalFields", doc.source().fields())
-                        .equals(approval.fields());
-            return update(approval, unchanged ? "SAVED" : "REVIEW_REQUIRED",
-                    doc.documentNo());
+        long started = System.nanoTime();
+        String operation = "FETCH_APPROVAL";
+        long operationStarted = System.nanoTime();
+        try {
+            Approval approval = switch (event.businessType()) {
+                case EXPENSE, PAYMENT -> finance.loadApproval(id);
+                case PROCUREMENT, INVENTORY -> supply.loadApproval(id);
+                case ASSET, BUDGET -> assets.loadApproval(id);
+            };
+            approval.validate();
+            if (!id.equals(approval.instanceId()) || event.businessType() != approval.businessType())
+                throw new IllegalArgumentException("Approval details do not match the event");
+            journal.saveApproval(approval);
+            journal.log(attempt, operation, "SUCCESS", null, elapsed(operationStarted));
+
+            // Always reconcile before attempting another save.
+            operation = "FIND_DOCUMENT";
+            operationStarted = System.nanoTime();
+            var existing = kingdee.findByApproval(id);
+            journal.log(attempt, operation, existing.isPresent() ? "FOUND" : "NOT_FOUND", null,
+                    elapsed(operationStarted));
+            if (approval.status() != ApprovalStatus.APPROVED) {
+                existing.ifPresent(doc -> journal.recordDocument(approval, doc));
+                return finish(attempt, approval, existing.isPresent() ? "REVIEW_REQUIRED" : "SKIPPED",
+                        existing.map(Document::documentNo).orElse(null), null, started);
+            }
+
+            operation = "MAP_DOCUMENT";
+            operationStarted = System.nanoTime();
+            var request = mapDocument.apply(approval);
+            if (existing.isPresent()) {
+                var doc = existing.get();
+                journal.recordDocument(approval, doc);
+                return finish(attempt, approval,
+                        request != null && doc.source().equals(request) ? "SAVED" : "REVIEW_REQUIRED",
+                        doc.documentNo(), null, started);
+            }
+            if (request == null)
+                return finish(attempt, approval, "AWAITING_MODULE", null, null, started);
+            if (!id.equals(request.instanceId()) || approval.businessType() != request.businessType())
+                throw new IllegalArgumentException("Document does not match approval");
+
+            operation = "SAVE_DOCUMENT";
+            operationStarted = System.nanoTime();
+            var doc = kingdee.saveForApproval(request);
+            if (simulateLostResponse) {
+                String error = "SAVE_RESPONSE_LOST";
+                journal.log(attempt, operation, "UNKNOWN", error, elapsed(operationStarted));
+                return finish(attempt, approval, "UNKNOWN", null, error, started);
+            }
+            journal.log(attempt, operation, "SUCCESS", null, elapsed(operationStarted));
+            journal.recordDocument(approval, doc);
+            return finish(attempt, approval, "SAVED", doc.documentNo(), null, started);
+        } catch (RuntimeException failure) {
+            recordFailureAfterRollback(event, operation, failure, elapsed(operationStarted));
+            throw failure;
         }
-        if (request == null)
-            return update(approval, "AWAITING_MODULE", null);
-        if (!id.equals(request.instanceId()) || approval.businessType() != request.businessType())
-            throw new IllegalArgumentException("Document does not match approval");
-        var doc = kingdee.saveForApproval(request);
-        return update(approval, "SAVED", doc.documentNo());
+    }
+
+    private Result finish(ApprovalJournal.Attempt attempt, Approval approval, String status, String no,
+                          String error, long started) {
+        var result = update(approval, status, no);
+        journal.finish(attempt, status, error, elapsed(started));
+        return result;
+    }
+
+    private void recordFailureAfterRollback(Approval approval, String operation, RuntimeException failure,
+                                            long durationMs) {
+        // Preserve the atomic business transaction. A rolled-back attempt is
+        // recorded separately without committing its partial business writes.
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK)
+                    journal.recordFailure(approval, operation, failure.getClass().getSimpleName(), durationMs);
+            }
+        });
+    }
+
+    private static long elapsed(long started) {
+        return (System.nanoTime() - started) / 1_000_000;
     }
 
     Result result(String id) {

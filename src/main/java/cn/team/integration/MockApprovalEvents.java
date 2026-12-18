@@ -12,28 +12,20 @@ import org.springframework.transaction.annotation.Transactional;
 class MockApprovalEvents {
     private final ApprovalSync sync;
     private final MockClients mock;
-    private final cn.team.integration.business.supply.SupplyService supply;
 
-    MockApprovalEvents(ApprovalSync sync, MockClients mock, cn.team.integration.business.supply.SupplyService supply) {
+    MockApprovalEvents(ApprovalSync sync, MockClients mock) {
         this.sync = sync;
         this.mock = mock;
-        this.supply = supply;
     }
 
     @Transactional
     public ApprovalSync.Result receive(Approval approval, boolean simulateLostResponse) {
         sync.lock(approval);
         mock.trigger(approval);
-        boolean loseResponse = simulateLostResponse && mock.findByApproval(approval.instanceId()).isEmpty();
-        var result = sync.processLocked(approval, this::mapDocument);
-        if (loseResponse && "SAVED".equals(result.syncStatus()))
-            return sync.update(approval, "UNKNOWN", null);
-        return result;
+        return sync.processLocked(approval, this::mapExpense, simulateLostResponse);
     }
 
-    private DocumentRequest mapDocument(Approval approval) {
-        if (approval.businessType() == Business.PROCUREMENT)
-            return supply.procurementRequest(approval);
+    private DocumentRequest mapExpense(Approval approval) {
         return approval.businessType() == Business.EXPENSE
                 ? new DocumentRequest(approval.instanceId(), approval.businessType(), approval.fields())
                 : null;
