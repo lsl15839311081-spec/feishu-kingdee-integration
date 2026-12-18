@@ -113,6 +113,19 @@ with tempfile.TemporaryDirectory() as directory:
         asset_result = api("/sync/events", asset)
         assert asset_result["syncStatus"] == "SAVED"
         assert api("/sync/events", asset)["documentNo"] == asset_result["documentNo"]
+        budget = sample("BUDGET", "budget-check")
+        budget["fields"] = {"projectCode": "PRJ001", "requestedAmount": 5000, "currency": "CNY"}
+        checked = api("/dashboard/budget/check", budget)
+        assert checked["allowed"] and checked["availableAmount"] == 8000
+        budget["fields"] = {"projectCode": "PRJ002", "requestedAmount": 1500, "currency": "CNY"}
+        checked = api("/dashboard/budget/check", budget)
+        assert not checked["allowed"] and checked["shortfall"] == 500
+        overview = api("/dashboard/tasks")
+        assert any(t["instanceId"] == asset["instanceId"] for t in overview["tasks"])
+        detail = api("/dashboard/tasks/" + asset["instanceId"])
+        assert detail["task"]["status"] == "SAVED"
+        assert detail["documents"][0]["documentNo"] == asset_result["documentNo"]
+        assert any(log["operation"] == "SAVE_DOCUMENT" for log in detail["logs"])
         travel = dict(expense, fields=dict(expense["fields"], details=[{"transportAmount": 900, "lodgingAmount": 300}]))
         assert api("/sync/events", travel)["syncStatus"] == "REVIEW_REQUIRED"
         for expense_type, detail in (
