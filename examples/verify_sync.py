@@ -10,6 +10,8 @@ from urllib.error import URLError, HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+JAVA_TMP = Path("target/java-tmp").resolve()
+JAVA_TMP.mkdir(parents=True, exist_ok=True)
 JAR = Path("target/integration-0.1.0.jar").resolve()
 SAMPLES = json.loads(Path("examples/approvals.json").read_text(encoding="utf-8"))
 PORT = int(os.getenv("VERIFY_PORT", "18765"))
@@ -23,7 +25,7 @@ def api(path, data=None):
         return json.load(response)
 
 def start(workdir):
-    proc = subprocess.Popen(["java", "-jar", str(JAR), f"--server.port={PORT}"], cwd=workdir)
+    proc = subprocess.Popen(["java", "-Djdk.net.unixdomain.tmpdir=" + str(JAVA_TMP), "-jar", str(JAR), f"--server.port={PORT}"], cwd=workdir)
     try:
         for _ in range(150):
             if proc.poll() is not None:
@@ -59,8 +61,40 @@ with tempfile.TemporaryDirectory() as directory:
         assert len(numbers) == 1 and all(r["syncStatus"] == "SAVED" for r in results)
         number = numbers.pop()
         assert api("/documents/" + number)["source"]["instanceId"] == expense["instanceId"]
-        for kind in SAMPLES.keys() - {"EXPENSE"}:
+        for kind in SAMPLES.keys() - {"EXPENSE", "PROCUREMENT"}:
             assert api("/sync/events", sample(kind, kind))["syncStatus"] == "AWAITING_MODULE"
+        procurement = sample("PROCUREMENT", "purchase")
+        procurement["fields"] = {"expectedDeliveryDate":"2026-12-20", "items":[
+            {"materialCode":"MAT001", "quantity":3},
+            {"materialCode":"MAT002", "quantity":2}]}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            purchases = list(pool.map(lambda _: api("/sync/events", procurement), range(12)))
+        purchase_number = purchases[0]["documentNo"]
+        assert purchase_number and all(p["syncStatus"] == "SAVED" and p["documentNo"] == purchase_number for p in purchases)
+        purchase_fields = api("/documents/" + purchase_number)["source"]["fields"]
+        assert purchase_fields["totalAmount"] == 800
+        assert [item["calculatedAmount"] for item in purchase_fields["items"]] == [300, 500]
+        assert all(item["deliveryDate"] == "2026-12-20" for item in purchase_fields["items"])
+        changed = dict(procurement, fields=dict(procurement["fields"], expectedDeliveryDate="2026-12-21"))
+        assert api("/sync/events", changed)["syncStatus"] == "REVIEW_REQUIRED"
+        assert api("/sync/events", dict(procurement, status="CANCELED"))["syncStatus"] == "REVIEW_REQUIRED"
+        assert api("/sync/events", procurement)["documentNo"] == purchase_number
+        legacy = sample("PROCUREMENT", "legacy-purchase")
+        assert api("/sync/events", legacy)["syncStatus"] == "SAVED"
+        lost_purchase = dict(procurement, instanceId=RUN + "-lost-purchase")
+        assert api("/sync/events?simulateLostResponse=true", lost_purchase)["syncStatus"] == "UNKNOWN"
+        for fields in ({"items":[]}, {"items":[{"materialCode":"MAT001", "quantity":0}], "expectedDeliveryDate":"2026-12-20"},
+                       {"materialCode":"UNKNOWN", "quantity":1, "expectedDeliveryDate":"2026-12-20"},
+                       {"materialCode":"MAT001", "quantity":1, "expectedDeliveryDate":"2026-02-30"}):
+            invalid = dict(procurement, instanceId=RUN + str(uuid4()), fields=fields)
+            try:
+                api("/sync/events", invalid)
+                raise AssertionError("Invalid purchase accepted")
+            except HTTPError as error:
+                assert error.code == 400
+        for status in ("REJECTED", "CANCELED"):
+            skipped = dict(procurement, instanceId=RUN + "-purchase-" + status, status=status)
+            assert api("/sync/events", skipped)["syncStatus"] == "SKIPPED"
         for status in ("REJECTED", "CANCELED"):
             r = api("/sync/events", sample("EXPENSE", status, status))
             assert r["syncStatus"] == "SKIPPED" and r["documentNo"] is None
@@ -72,6 +106,11 @@ with tempfile.TemporaryDirectory() as directory:
         stop(proc)
     proc = start(directory)
     try:
+        assert api("/sync/" + procurement["instanceId"])["documentNo"] == purchase_number
+        assert api("/sync/events", procurement)["syncStatus"] == "SAVED"
+        assert api("/sync/events", procurement)["documentNo"] == purchase_number
+        confirmed_purchase = api("/sync/events", lost_purchase)
+        assert confirmed_purchase["syncStatus"] == "SAVED" and confirmed_purchase["documentNo"]
         assert api("/sync/" + expense["instanceId"])["documentNo"] == number
         assert api("/approvals/" + expense["instanceId"])["status"] == "CANCELED"
         confirmed = api("/sync/events?simulateLostResponse=true", timeout)
@@ -79,4 +118,4 @@ with tempfile.TemporaryDirectory() as directory:
         assert api("/documents/" + confirmed["documentNo"])["source"]["instanceId"] == timeout["instanceId"]
     finally:
         stop(proc)
-print("PASS: six routes, concurrent replay, refusal, cancellation, restart and lost response")
+print("PASS: procurement mapping, amounts, dates, invalid inputs, legacy input, changed fields, six routes, concurrent replay, refusal, cancellation, restart and lost response")
