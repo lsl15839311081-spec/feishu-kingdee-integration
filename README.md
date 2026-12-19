@@ -104,3 +104,11 @@ mysql -u integration -p integration_mock < src/main/resources/schema-base.sql
 ## 企业环境联调
 
 甲方已提供产品版本、测试账号和字段参考。首轮验证一条真实飞书审批通知能否到达中间服务并在金蝶测试环境查回单号，同时验证一条金蝶测试物料能否经多维表格更新到飞书审批选项。各模块再依据测试结果确认字段映射、单据状态和异常规则。项目按源码交付，Linux 作为优先部署环境。
+## 真实采购联调与交付初版
+
+- 交付首页位于 /delivery.html，模拟联调页仍位于 /。
+- 真实采购记录使用 sync_task 的 REAL_PURCHASE_TEST 类型与 document_relation 关联。
+- 真实查询端点通过本地测试凭证访问飞书和金蝶，仅查询已登记的真实测试记录。金蝶接口使用采购申请单 getList 验证单号、内部 ID 和明细。
+- 开启真实查询需配置 integration.real-test.enabled、credentials、feishu-app-id、client-id、username、account-id、kingdee。credentials 指向服务器上仅服务账号可读取的目录，目录内保存 feishu-app-secret、kingdee-test-secret、kingdee-test-identity。正式交付时需配置对应环境参数、登录和数据权限。
+- 首轮采购联调使用真实已通过审批、经核对的测试物料替换、金蝶暂存建单及回查；真实物料和组织映射规则仍需业务确认，自动审批事件接收与其他业务真实建单待接入。
+
