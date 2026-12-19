@@ -1,0 +1,15 @@
+{
+  "lookbackDays": 30,
+  "instances": {
+    "APPROVAL-INSTANCE-ID": {
+      "organization": "TEST-ORG",
+      "materials": {
+        "SOURCE-MATERIAL": {
+          "code": "KINGDEE-TEST-MATERIAL",
+          "unit": "TEST-UNIT"
+        }
+      },
+      "testOnly": true
+    }
+  }
+}
