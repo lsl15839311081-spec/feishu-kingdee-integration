@@ -45,21 +45,22 @@ public class FeishuAssetFormAdapter {
 
     public Approval normalize(JsonNode payload, String applicantId) {
         if (payload == null) throw new IllegalArgumentException("Missing approval payload");
-        String instance = required(payload.path("instance_code"), "instance_code");
-        String template = required(payload.path("approval_code"), "approval_code");
+        JsonNode details = payload.path("details").isObject() ? payload.path("details") : payload;
+        String instance = required(details.path("instance_code"), "instance_code");
+        String template = required(details.path("approval_code"), "approval_code");
         ApprovalStatus status;
         try {
-            status = ApprovalStatus.valueOf(required(payload.path("status"), "status"));
+            status = ApprovalStatus.valueOf(required(details.path("status"), "status"));
         } catch (IllegalArgumentException error) {
             throw new IllegalArgumentException("Unsupported approval status", error);
         }
-        String applicant = payload.path("user_id").asText("").trim();
-        if (applicant.isEmpty()) applicant = payload.path("open_id").asText("").trim();
+        String applicant = details.path("user_id").asText("").trim();
+        if (applicant.isEmpty()) applicant = details.path("open_id").asText("").trim();
         if (applicant.isEmpty()) applicant = applicantId == null ? "" : applicantId.trim();
         if (applicant.isEmpty())
             throw new IllegalArgumentException("Applicant is missing; provide user_id, open_id or applicantId");
 
-        JsonNode form = payload.path("form");
+        JsonNode form = details.path("form");
         if (form.isTextual()) {
             try {
                 form = json.readTree(form.asText());

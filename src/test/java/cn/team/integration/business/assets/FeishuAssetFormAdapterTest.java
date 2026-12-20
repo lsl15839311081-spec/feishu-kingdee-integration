@@ -93,6 +93,55 @@ class FeishuAssetFormAdapterTest {
                 .hasMessageContaining("Application type");
     }
 
+    @Test
+    void normalizesRealRedactedCallbackAndDetails() throws Exception {
+        JsonNode callback = json.readTree(Files.readString(
+                Path.of("examples", "feishu_asset_callback.json")));
+        Approval fromDetails = adapter.normalize(callback.path("details"), null);
+        Approval fromCallback = adapter.normalize(callback, null);
+
+        assertThat(fromCallback).isEqualTo(fromDetails);
+        assertThat(fromDetails.instanceId()).isEqualTo("TEST-ASSET-INSTANCE");
+        assertThat(fromDetails.applicantId()).isEqualTo("TEST-USER");
+        assertThat(fromDetails.fields())
+                .containsEntry("actionType", "领用")
+                .containsEntry("necessity", "测试文本")
+                .doesNotContainKeys("changeReason", "transferInDepartment",
+                        "newResponsiblePerson", "storageLocation");
+
+        assertThat(fromDetails.fields().get("assets")).isInstanceOf(List.class);
+        @SuppressWarnings("unchecked")
+        List<Map<String,Object>> assetsList = (List<Map<String,Object>>) fromDetails.fields().get("assets");
+        assertThat(assetsList).singleElement().satisfies(asset -> {
+            assertThat(asset)
+                    .containsEntry("assetName", "测试文本")
+                    .containsEntry("model", "台式机-RTX pro 2000 16G")
+                    .containsEntry("quantity", "测试文本")
+                    .containsEntry("expectedUseTime", "2026-12-20T00:00:00+08:00")
+                    .containsEntry("responsiblePerson", List.of("TEST-USER"))
+                    .containsKey("useDepartment")
+                    .doesNotContainKeys("assetCode", "modelRemark", "remark");
+        });
+
+        ObjectNode runnable = (ObjectNode) callback.path("details").deepCopy();
+        for (JsonNode control : runnable.path("form")) {
+            if (!"widget17932385821610001".equals(control.path("id").asText())) continue;
+            for (JsonNode row : control.path("value")) {
+                for (JsonNode cell : row) {
+                    if ("widget17924689041810001".equals(cell.path("id").asText()))
+                        ((ObjectNode) cell).put("value", "1");
+                }
+            }
+        }
+        DocumentRequest request = assets.mapDocument(adapter.normalize(runnable, null));
+        assertThat(request.fields().get("actionType")).isEqualTo("REQUISITION");
+        assertThat(request.target().formId()).isEqualTo("ASSET_REQUISITION");
+        assertThat(request.lines()).singleElement().satisfies(line -> assertThat(line)
+                .containsEntry("assetName", "测试文本")
+                .containsEntry("quantity", 1)
+                .containsEntry("model", "台式机-RTX pro 2000 16G"));
+    }
+
     private JsonNode sample() throws Exception {
         return json.readTree(Files.readString(Path.of("examples", "feishu_asset.json")));
     }

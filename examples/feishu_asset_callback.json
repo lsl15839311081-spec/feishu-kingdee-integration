@@ -1,0 +1,126 @@
+{
+  "source": "真实审批长连接回调及实例详情，已脱敏",
+  "event": {
+    "definition_code": "E111E742-A4C4-43AB-907D-75857CE6A925",
+    "definition_name": "金蝶测试 固定资产申请",
+    "event": "approve",
+    "type": "approval",
+    "approval_code": "E111E742-A4C4-43AB-907D-75857CE6A925",
+    "instance_code": "TEST-ASSET-INSTANCE"
+  },
+  "details": {
+    "approval_name": "金蝶测试 固定资产申请",
+    "approval_code": "E111E742-A4C4-43AB-907D-75857CE6A925",
+    "status": "APPROVED",
+    "start_time": "1797750703215",
+    "end_time": "1797750703415",
+    "reverted": false,
+    "instance_code": "TEST-ASSET-INSTANCE",
+    "user_id": "TEST-USER",
+    "open_id": "ou_TEST",
+    "department_id": "TEST-DEPT",
+    "form": [
+      {
+        "id": "widget17924688298740001",
+        "name": "申请类型",
+        "type": "radioV2",
+        "ext": null,
+        "value": "领用",
+        "option": {
+          "key": "mvg5nstu-cbr0hz0hzln-0",
+          "text": "领用"
+        }
+      },
+      {
+        "id": "widget17929810277590001",
+        "name": "必要性说明：",
+        "type": "input",
+        "ext": null,
+        "value": "测试文本"
+      },
+      {
+        "id": "widget17932385821610001",
+        "name": "明细",
+        "type": "fieldList",
+        "ext": [],
+        "value": [
+          [
+            {
+              "id": "widget17924688845920001",
+              "name": "资产名称",
+              "type": "input",
+              "ext": null,
+              "value": "测试文本"
+            },
+            {
+              "id": "widget17931593246850001",
+              "name": "型号",
+              "type": "radioV2",
+              "ext": null,
+              "value": "台式机-RTX pro 2000 16G",
+              "option": {
+                "key": "台式机-RTX pro 2000 16G",
+                "text": "台式机-RTX pro 2000 16G"
+              }
+            },
+            {
+              "id": "widget17924689041810001",
+              "name": "数量",
+              "type": "input",
+              "ext": null,
+              "value": "测试文本"
+            },
+            {
+              "id": "widget17927346559620001",
+              "name": "预计使用时间",
+              "type": "date",
+              "ext": null,
+              "value": "2026-12-20T00:00:00+08:00",
+              "timezoneOffset": -480
+            },
+            {
+              "id": "widget17924689160910001",
+              "name": "使用部门",
+              "type": "department",
+              "ext": {},
+              "value": [
+                {
+                  "name": "测试部门",
+                  "open_id": "TEST-DEPT"
+                }
+              ]
+            },
+            {
+              "id": "widget17954275153760001",
+              "name": "责任人",
+              "type": "contact",
+              "ext": null,
+              "value": [
+                "TEST-USER"
+              ],
+              "open_ids": [
+                "ou_TEST"
+              ]
+            }
+          ]
+        ],
+        "option": {
+          "input_type": "FORM",
+          "mobile_detail_type": "CARD",
+          "print_type": "FORM"
+        }
+      },
+      {
+        "id": "widget17923832549550001",
+        "name": "是否需要相关人员审批",
+        "type": "radioV2",
+        "ext": null,
+        "value": "否",
+        "option": {
+          "key": "mveqpmss-jwdd4msmo2s-0",
+          "text": "否"
+        }
+      }
+    ]
+  }
+}

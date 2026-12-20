@@ -142,7 +142,7 @@ mysql -u integration -p integration_mock < src/main/resources/schema-base.sql
 
 ## A 联调集成（2026-12-20）
 
-BCD 最新提交已合并至集成测试分支，B 财务校验、C 出入库事务及 D 资产卡片/预算余额 Mock 服务均已接入。合并时保留财务与资产分发、采购字段解析以及库存重放保护。完整 H2 Java 测试 44 项通过；三套 HTTP 验收脚本（verify_sync、verify_feishu_procurement、verify_inventory）通过。
+BCD 最新提交已合并至集成测试分支，B 财务校验、C 出入库事务及 D 资产卡片/预算余额 Mock 服务均已接入。合并时保留财务与资产分发、采购字段解析以及库存重放保护。完整 H2 Java 测试 48 项通过；三套 HTTP 验收脚本（verify_sync、verify_feishu_procurement、verify_inventory）通过。
 
 ### 真实接口公共服务
 
@@ -150,7 +150,7 @@ BCD 最新提交已合并至集成测试分支，B 财务校验、C 出入库事
 - 采购的真实建单及回查继续沿用现有实现。其他模块先由 RealApprovalCapture 保存真实详情和状态，待对应模块适配实际字段及金蝶 API 后接入真实建单。Mock 业务分发维持独立。
 - examples/approval-templates.example.json 是测试模板配置样例，复制至服务器凭证目录 approval-templates.json。采购和固定资产已验证模板编号及订阅。
 - scripts/feishu_approval_receiver.py 依赖 lark-oapi，使用飞书长连接接收已配置模板的事件；查询审批详情后在私有目录 approval-events 保存事件和解析得到的 form。Java 定时任务根据实例 ID 再次查询飞书原始详情并保存 approval_record。轮询作为补偿。
-- 固定资产模板已获取完整真实定义，脱敏控件 ID、控件类型及固定选项见 examples/asset-template-fields.json。该模板尚无历史实例，测试创建时部门控件要求实际 open_department_id，当前应用通讯录权限不足。审批中心的网页入口打开桌面客户端。待成功发起测试审批后可获取真实实例及回调。禁止将原始业务明细、凭证或人员信息提交 GitHub。
+- 固定资产模板已获取完整真实定义，脱敏控件 ID、控件类型及固定选项见 examples/asset-template-fields.json。D 已据此完成控件字段适配，并用真实脱敏领用回调/实例详情样例验证；转移/处置真实样例及金蝶目标 API 仍待联调。该模板此前无历史实例，测试创建时部门控件要求实际 open_department_id，应用通讯录权限仍需补齐。审批中心的网页入口打开桌面客户端。禁止将原始业务明细、凭证或人员信息提交 GitHub。
 - 当前网页登录的审批管理员列表中仅可见采购、固定资产两套测试模板；财务、库存模板尚未获得。跨模板审批列表 API 返回缺少 approval:approval.list:readonly，通讯录 API 返回缺少通讯录读取权限。
 
 ### 真实公共基础资料
