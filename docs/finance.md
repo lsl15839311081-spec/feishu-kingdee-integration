@@ -103,3 +103,9 @@
 ### 在测试机上识别发票图片
 
 在测试机安装 Tesseract 和简体中文、英文识别数据。保留附件控件配置，再加启动参数 `--integration.real-test.finance-ocr-executable=/usr/bin/tesseract`。第一轮使用 PNG 或 JPG。程序识别图片中的票号，同一笔审批内两个文件识别出相同票号时提示重复。读不清或发现多个可能的票号时提示人工确认。识别用的临时文件在处理结束后删除，日志只记录文件数量。扫描版 PDF 和真实历史发票台账尚未接入。
+
+### 金蝶只读查询联调
+
+模板规则可以配置 `kingdeeReadback`。其中 `expenseItems` 使用审批明细的费用类型或项目名称查编码，`payees` 使用其同级的 `testPayeeName` 查询测试收款方，`documents` 按飞书实例 ID 查是否已有单据并校验状态。各查询独立启用。
+
+每项查询配置 `path`、`request`、`inputFields` 和 `rowsPointer`。`inputFields.name` 或 `inputFields.source` 用 JSON Pointer 指向请求中已有的对应字段，例如 `/data/name`。基础资料还需要 `namePointer` 和 `codePointer`，单据需要 `sourcePointer` 和 `statusPointer`。指针是相对于结果或单行的 JSON Pointer。仅在测试确认查询按指定条件精确过滤且返回完整结果时设置 `completeExactQuery=true`。未核实的路径和字段应继续留空，测试收款方名称由测试账套提供。当前入口只查询。
