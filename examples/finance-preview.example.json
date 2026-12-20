@@ -1,0 +1,12 @@
+{
+  "REPLACE_WITH_MEETING_TEMPLATE_CODE": {
+    "type": "MEETING_TRAINING",
+    "currency": "CNY",
+    "fields": {"amount": "REPLACE_WITH_TOTAL_CONTROL_ID"},
+    "detailControlId": "REPLACE_WITH_DETAIL_CONTROL_ID",
+    "lineFields": {
+      "expenseCategory": "REPLACE_WITH_CATEGORY_CONTROL_ID",
+      "amount": "REPLACE_WITH_LINE_AMOUNT_CONTROL_ID"
+    }
+  }
+}
