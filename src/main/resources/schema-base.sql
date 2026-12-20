@@ -128,3 +128,29 @@ CREATE TABLE IF NOT EXISTS audit_log (
     INDEX idx_audit_actor_time (actor_id, created_at),
     INDEX idx_audit_target_time (target_type, target_id, created_at)
 );
+CREATE TABLE IF NOT EXISTS kingdee_purchase_snapshot (
+    document_id VARCHAR(128) PRIMARY KEY,
+    document_no VARCHAR(128) NOT NULL,
+    organization_code VARCHAR(128) NOT NULL,
+    document_status VARCHAR(32),
+    business_date VARCHAR(32),
+    modified_time VARCHAR(64),
+    raw_payload LONGTEXT NOT NULL,
+    synced_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_kd_purchase_no (document_no)
+);
+CREATE TABLE IF NOT EXISTS purchase_approval_mapping (
+    instance_id VARCHAR(128) PRIMARY KEY,
+    rule_json LONGTEXT NOT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_purchase_mapping_approval FOREIGN KEY (instance_id) REFERENCES approval_record(instance_id)
+);
+CREATE TABLE IF NOT EXISTS integration_material_catalog (
+    organization_code VARCHAR(128) NOT NULL,
+    material_code VARCHAR(128) NOT NULL,
+    material_name VARCHAR(255),
+    unit_code VARCHAR(128),
+    active BOOLEAN NOT NULL,
+    synced_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (organization_code, material_code)
+);

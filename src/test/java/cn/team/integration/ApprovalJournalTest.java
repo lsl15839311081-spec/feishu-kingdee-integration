@@ -114,7 +114,7 @@ class ApprovalJournalTest {
 
     private Approval sample() {
         return new Approval("JOURNAL-" + UUID.randomUUID(), Business.EXPENSE, ApprovalStatus.APPROVED,
-                "TEST_USER", Map.of("amount", 120, "approvalCode", "TEST_APPROVAL"));
+                "TEST_USER", Map.of("amount", 120, "approvalCode", "TEST_APPROVAL", "expenseType", "TRAVEL", "currency", "CNY"));
     }
 
     private int count(String sql, String id) {

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>茹翼航空 · 联调测试台</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-icon" aria-hidden="true">↔</span><div><strong>茹翼航空</strong><small>飞书 · 金蝶联通平台</small></div></div>
+  <div class="top-right"><span class="environment"><span class="dot"></span>模拟测试环境</span><span id="connection" class="connection" role="status">连接中…</span></div>
+</header>
+<main>
+  <div class="page-title"><div><p class="eyebrow">INTEGRATION CONSOLE</p><h1>联调测试台</h1><p class="subtitle">运行审批样例、检查单据映射，并追踪同步任务。</p></div><button class="secondary" id="refresh" type="button">↻ 刷新记录</button></div>
+  <section class="metrics" aria-label="任务统计">
+    <div class="metric"><span>全部任务</span><strong id="total">—</strong><small>审批同步任务</small></div>
+    <div class="metric"><span>同步成功</span><strong id="saved" class="green">—</strong><small>已确认金蝶模拟单据</small></div>
+    <div class="metric"><span>待处理</span><strong id="pending" class="blue">—</strong><small>等待模块或处理</small></div>
+    <div class="metric"><span>待核实 / 失败</span><strong id="attention" class="amber">—</strong><small>重放与异常排查</small></div>
+  </section>
+  <section class="workspace">
+    <article class="panel input-panel">
+      <div class="panel-head"><div><h2>发起测试</h2><p>选择业务样例，可直接编辑请求字段。</p></div><span id="owner" class="owner">B · 财务</span></div>
+      <form id="test-form">
+        <label for="scenario">业务场景</label>
+        <select id="scenario"></select>
+        <div id="scenario-note" class="note"></div>
+        <div class="field-row"><div><label for="instance">审批实例编号</label><div class="input-action"><input id="instance" required maxlength="128"><button type="button" id="new-id" class="small secondary">新编号</button></div></div></div>
+        <div class="field-row" id="approval-fields"><div><label for="applicant">申请人</label><input id="applicant" value="TEST_USER" required maxlength="128"></div><div><label for="approval-status">审批状态</label><select id="approval-status"><option value="APPROVED">通过</option><option value="REJECTED">拒绝</option><option value="CANCELED">撤销</option></select></div></div>
+        <div class="label-row"><label for="payload">业务字段（JSON）</label><button id="reset-fields" class="text-button" type="button">恢复样例</button></div>
+        <textarea id="payload" spellcheck="false" rows="10" required></textarea>
+        <label class="checkbox" id="lost-option"><input type="checkbox" id="lost"> 模拟保存响应丢失（再次提交可查回单号）</label>
+        <div class="actions"><button class="primary" id="submit" type="submit">运行测试</button><button class="secondary" id="replay" type="button" disabled>重放上次请求</button></div>
+      </form>
+    </article>
+    <article class="panel result-panel">
+      <div class="panel-head"><div><h2>测试结果</h2><p>响应、关联单据与调用日志。</p></div><span id="result-badge" class="badge neutral">等待运行</span></div>
+      <div id="result-message" class="result-message" role="status">请选择业务场景并运行测试。</div>
+      <div class="result-summary" id="result-summary" hidden><div><span>同步状态</span><strong id="result-status"></strong></div><div><span>单据编号</span><strong id="result-doc"></strong></div></div>
+      <div class="tabs" role="tablist" aria-label="结果详情"><button class="tab active" type="button" data-target="response-pane" role="tab" aria-selected="true">接口响应</button><button class="tab" type="button" data-target="document-pane" role="tab" aria-selected="false">单据内容</button><button class="tab" type="button" data-target="log-pane" role="tab" aria-selected="false">同步日志</button></div>
+      <div id="response-pane" class="tab-pane" role="tabpanel"><pre id="response">暂无响应</pre></div>
+      <div id="document-pane" class="tab-pane" role="tabpanel" hidden><pre id="document">暂无关联单据</pre></div>
+      <div id="log-pane" class="tab-pane" role="tabpanel" hidden><div id="logs" class="log-list"><p class="empty">暂无任务日志</p></div></div>
+    </article>
+  </section>
+  <section class="panel records">
+    <div class="panel-head"><div><h2>同步任务记录</h2><p>最近 100 条审批任务，点击编号查看数据库中的处理记录。</p></div><label class="filter-label">状态筛选<select id="filter-status"><option value="">全部状态</option><option value="SAVED">同步成功</option><option value="UNKNOWN">结果未知</option><option value="REVIEW_REQUIRED">待核实</option><option value="FAILED">失败</option><option value="AWAITING_MODULE">等待模块</option><option value="SKIPPED">已跳过</option></select></label></div>
+    <div class="table-scroll"><table><thead><tr><th>审批实例</th><th>业务类型</th><th>审批状态</th><th>同步状态</th><th>重试次数</th><th>关联单据</th><th>更新时间</th></tr></thead><tbody id="task-list"><tr><td colspan="7" class="empty">正在读取数据库…</td></tr></tbody></table></div>
+  </section>
+  <footer><span>测试环境 · 数据来自虚拟机项目数据库</span><span>飞书通用版 / 金蝶 AI 星空 · 模拟适配器</span></footer>
+<section class="panel" style="margin-top:20px"><div class="panel-head"><div><h2>资产及预算模拟服务</h2><p>通过 D 模块验证资产可见范围及预算选项同步</p></div></div><div class="actions"><input id="mock-department" value="DEPT001" aria-label="模拟部门编码"><button id="mock-assets" type="button" class="secondary">查询资产卡片</button><button id="mock-budget-sync" type="button" class="secondary">同步模拟预算</button></div><pre id="mock-assets-result" class="json-output" role="status"></pre></section></main>
+</body>
+</html>

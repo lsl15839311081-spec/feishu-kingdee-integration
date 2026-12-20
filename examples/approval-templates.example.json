@@ -1,0 +1,7 @@
+{
+  "lookbackDays": 90,
+  "templates": [
+    {"business":"PROCUREMENT","code":"D5E955E3-2E7A-4202-8963-C352F45AE7F5"},
+    {"business":"ASSET","code":"E111E742-A4C4-43AB-907D-75857CE6A925"}
+  ]
+}

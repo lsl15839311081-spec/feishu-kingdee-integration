@@ -1,0 +1,173 @@
+{
+  "REQUISITION": {
+    "instanceId": "FS-ASSET-REQ-001",
+    "businessType": "ASSET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "actionType": "REQUISITION",
+      "assetCode": "FA001",
+      "assetName": "Laptop",
+      "quantity": 1
+    }
+  },
+  "CHANGE": {
+    "instanceId": "FS-ASSET-CHG-001",
+    "businessType": "ASSET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "actionType": "CHANGE",
+      "assetCode": "FA001",
+      "assetName": "Laptop",
+      "changeReason": "使用人调整",
+      "changes": {
+        "userCode": "USER002"
+      }
+    }
+  },
+  "DISPOSAL": {
+    "instanceId": "FS-ASSET-DSP-001",
+    "businessType": "ASSET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "actionType": "DISPOSAL",
+      "assetCode": "FA001",
+      "assetName": "Laptop",
+      "disposalMethod": "SCRAP",
+      "disposalReason": "损坏"
+    }
+  },
+  "BUDGET_ALLOWED": {
+    "instanceId": "FS-BUDGET-OK-001",
+    "businessType": "BUDGET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "projectCode": "PRJ001",
+      "requestedAmount": 5000,
+      "currency": "CNY"
+    }
+  },
+  "BUDGET_INSUFFICIENT": {
+    "instanceId": "FS-BUDGET-NO-001",
+    "businessType": "BUDGET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "projectCode": "PRJ002",
+      "requestedAmount": 5000,
+      "currency": "CNY"
+    }
+  },
+  "REQUISITION_FEISHU_FORM": {
+    "instanceId": "FS-ASSET-REQ-002",
+    "businessType": "ASSET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "申请类型": "领用",
+      "必要性说明": "外场办公使用",
+      "明细": [
+        {
+          "资产编码": "FA001",
+          "资产名称": "Laptop",
+          "型号": "MODEL-A",
+          "数量": 1,
+          "预计使用时间": "2026-12-08",
+          "使用部门": {
+            "code": "DEPT001"
+          },
+          "责任人": "USER002"
+        }
+      ],
+      "是否需要相关人员审批": "是"
+    }
+  },
+  "BUDGET_BY_EXPENSE_ITEM_ALLOWED": {
+    "instanceId": "FS-BUDGET-ITEM-OK-001",
+    "businessType": "BUDGET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "organizationCode": "ORG001",
+      "departmentCode": "DEPT001",
+      "budgetYear": "2026",
+      "period": "2026-12",
+      "expenseItemCode": "TRAVEL",
+      "requestedAmount": 2000,
+      "currency": "CNY"
+    }
+  },
+  "BUDGET_BY_EXPENSE_ITEM_INSUFFICIENT": {
+    "instanceId": "FS-BUDGET-ITEM-NO-001",
+    "businessType": "BUDGET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "organizationCode": "ORG001",
+      "departmentCode": "DEPT001",
+      "budgetYear": "2026",
+      "period": "2026-12",
+      "expenseItemCode": "TRAVEL",
+      "requestedAmount": 4000,
+      "currency": "CNY"
+    }
+  },
+  "TRANSFER_FEISHU_FORM": {
+    "instanceId": "FS-ASSET-TRF-002",
+    "businessType": "ASSET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "申请类型": "转移",
+      "必要性说明": "部门调整",
+      "变更原因": "组织调整",
+      "转入部门": {
+        "code": "DEPT002"
+      },
+      "新责任人": "USER003",
+      "存放地点": "LOCATION-A",
+      "明细": [
+        {
+          "资产编码": "FA001",
+          "资产名称": "Laptop",
+          "型号": "MODEL-A",
+          "数量": 1,
+          "预计使用时间": "2026-12-16",
+          "使用部门": {
+            "code": "DEPT001"
+          },
+          "责任人": "USER002"
+        }
+      ],
+      "是否需要相关人员审批": "是"
+    }
+  },
+  "DISPOSAL_FEISHU_FORM": {
+    "instanceId": "FS-ASSET-DSP-002",
+    "businessType": "ASSET",
+    "status": "APPROVED",
+    "applicantId": "USER001",
+    "fields": {
+      "申请类型": "处置",
+      "必要性说明": "损坏报废",
+      "存放地点": "WAREHOUSE-A",
+      "明细": [
+        {
+          "资产编码": "FA001",
+          "资产名称": "Laptop",
+          "型号": "MODEL-A",
+          "数量": 1,
+          "预计使用时间": "2026-12-16",
+          "使用部门": {
+            "code": "DEPT001"
+          },
+          "责任人": "USER002"
+        }
+      ],
+      "是否需要相关人员审批": "是"
+    }
+  }
+}

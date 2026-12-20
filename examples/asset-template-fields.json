@@ -1,0 +1,164 @@
+{
+  "source": "Feishu approval definition API, 2026-12-20",
+  "approval_code": "E111E742-A4C4-43AB-907D-75857CE6A925",
+  "approval_name": "金蝶测试 固定资产申请",
+  "form": [
+    {
+      "id": "widget17924688298740001",
+      "name": "申请类型",
+      "type": "radioV2",
+      "required": true,
+      "options": [
+        {
+          "value": "mvg5nstu-cbr0hz0hzln-0",
+          "text": "领用"
+        },
+        {
+          "value": "mvg5nstu-o79yage4cu-0",
+          "text": "转移"
+        },
+        {
+          "value": "mvg5nstu-66vqop7ws1x-0",
+          "text": "处置"
+        }
+      ]
+    },
+    {
+      "id": "widget17929810277590001",
+      "name": "必要性说明：",
+      "type": "input",
+      "required": true
+    },
+    {
+      "id": "widget17932385821610001",
+      "name": "明细",
+      "type": "fieldList",
+      "required": true,
+      "options": [
+        {},
+        {},
+        {}
+      ],
+      "children": [
+        {
+          "id": "widget17924688735960001",
+          "name": "资产编码",
+          "type": "input",
+          "required": false
+        },
+        {
+          "id": "widget17924688845920001",
+          "name": "资产名称",
+          "type": "input",
+          "required": true
+        },
+        {
+          "id": "widget17931593246850001",
+          "name": "型号",
+          "type": "radioV2",
+          "required": true,
+          "dynamicOptions": true
+        },
+        {
+          "id": "widget17931593494370001",
+          "name": "备注(型号)",
+          "type": "input",
+          "required": true
+        },
+        {
+          "id": "widget17924689041810001",
+          "name": "数量",
+          "type": "input",
+          "required": true
+        },
+        {
+          "id": "widget17927346559620001",
+          "name": "预计使用时间",
+          "type": "date",
+          "required": true,
+          "options": [
+            {},
+            {},
+            {}
+          ]
+        },
+        {
+          "id": "widget17924689160910001",
+          "name": "使用部门",
+          "type": "department",
+          "required": true,
+          "options": [
+            {},
+            {}
+          ]
+        },
+        {
+          "id": "widget17954275153760001",
+          "name": "责任人",
+          "type": "contact",
+          "required": false,
+          "options": [
+            {},
+            {},
+            {}
+          ]
+        },
+        {
+          "id": "widget17956641704770001",
+          "name": "备注",
+          "type": "input",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "widget17924689536360001",
+      "name": "变更原因",
+      "type": "input",
+      "required": true
+    },
+    {
+      "id": "widget17924689717810001",
+      "name": "转入部门",
+      "type": "department",
+      "required": true,
+      "options": [
+        {},
+        {}
+      ]
+    },
+    {
+      "id": "widget17924689840370001",
+      "name": "新责任人",
+      "type": "contact",
+      "required": true,
+      "options": [
+        {},
+        {},
+        {}
+      ]
+    },
+    {
+      "id": "widget17924837495700001",
+      "name": "存放地点",
+      "type": "input",
+      "required": true
+    },
+    {
+      "id": "widget17923832549550001",
+      "name": "是否需要相关人员审批",
+      "type": "radioV2",
+      "required": true,
+      "options": [
+        {
+          "value": "mveqpmss-0feqqzuspl7q-0",
+          "text": "是"
+        },
+        {
+          "value": "mveqpmss-jwdd4msmo2s-0",
+          "text": "否"
+        }
+      ]
+    }
+  ]
+}

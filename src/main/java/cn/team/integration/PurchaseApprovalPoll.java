@@ -1,0 +1,193 @@
+package cn.team.integration;
+
+import cn.team.integration.business.supply.FeishuProcurementAdapter;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.*;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+
+@Service
+@ConditionalOnProperty(name="integration.real-test.enabled", havingValue="true")
+class PurchaseApprovalPoll {
+    private final EnterpriseApiClient api;
+    private final JdbcTemplate db;
+    private final ObjectMapper json;
+    private final FeishuProcurementAdapter adapter;
+    private final String template;
+
+    PurchaseApprovalPoll(EnterpriseApiClient api,JdbcTemplate db,ObjectMapper json,FeishuProcurementAdapter adapter,
+            @Value("${integration.real-test.purchase-template:D5E955E3-2E7A-4202-8963-C352F45AE7F5}") String template) {
+        this.api=api;this.db=db;this.json=json;this.adapter=adapter;this.template=template;
+    }
+
+    @Scheduled(initialDelayString="45000",fixedDelayString="${integration.real-test.approval-interval-ms:120000}")
+    void scheduled() {
+        try { refresh(); }
+        catch(Exception ignored) { /* Persisted outcome is available in the dashboard. */ }
+    }
+
+    synchronized Map<String,Object> refresh() {
+        int count=0;
+        String token;
+        try {
+            token=api.feishuToken();
+            long now=System.currentTimeMillis();
+            JsonNode rules=api.purchaseRules();
+            int days=Math.max(1,Math.min(rules.path("lookbackDays").asInt(30),90));
+            Set<String> ids=new LinkedHashSet<>(api.recentApprovalIds(token,template,now-days*86400000L,now));
+            ids.addAll(api.capturedApprovalIds(template));
+            ids.addAll(db.queryForList("SELECT instance_id FROM approval_record WHERE business_type='PROCUREMENT' AND approval_code=?",String.class,template));
+            for(String id:ids) { process(token,id,rules); count++; }
+            return Map.of("success",true,"count",count);
+        } catch(Exception ex) { throw new IllegalStateException("飞书采购审批列表同步失败"); }
+    }
+
+    private void process(String token,String id,JsonNode rules) throws Exception {
+        JsonNode approval=api.feishuApproval(token,id);
+        if(!template.equals(approval.path("approval_code").asText()) || !id.equals(approval.path("instance_code").asText())) return;
+        String status=approval.path("status").asText();
+        String applicant=approval.path("user_id").asText(approval.path("open_id").asText());
+        db.update("""
+            INSERT INTO approval_record(instance_id,approval_code,business_type,applicant_id,approval_status,raw_payload)
+            VALUES(?,?,'PROCUREMENT',?,?,?) ON DUPLICATE KEY UPDATE approval_status=VALUES(approval_status),
+            raw_payload=VALUES(raw_payload),updated_at=CURRENT_TIMESTAMP
+            """,id,template,applicant,status,approval.toString());
+        if(db.queryForObject("SELECT COUNT(*) FROM document_relation WHERE instance_id=? AND kingdee_form_id='pm_purapplybill'",Integer.class,id)>0) return;
+        String key="REAL_PURCHASE:"+id;
+        db.update("""
+            INSERT INTO sync_task(task_key,instance_id,task_type,source_system,target_system,status,retry_count)
+            VALUES(?,?,'REAL_PURCHASE_APPROVAL','FEISHU','KINGDEE','RUNNING',1)
+            ON DUPLICATE KEY UPDATE status='RUNNING',retry_count=retry_count+1,updated_at=CURRENT_TIMESTAMP
+            """,key,id);
+        long task=db.queryForObject("SELECT id FROM sync_task WHERE task_key=?",Long.class,key);
+        int attempt=db.queryForObject("SELECT retry_count FROM sync_task WHERE id=?",Integer.class,task);
+        if(!"APPROVED".equals(status)) { finish(task,attempt,"WAITING_APPROVAL",status,null); return; }
+        JsonNode rule=rules.path("instances").path(id);
+        List<String> storedRules=db.queryForList("SELECT rule_json FROM purchase_approval_mapping WHERE instance_id=?",String.class,id);
+        if(!storedRules.isEmpty()) rule=json.readTree(storedRules.getFirst());
+        if(!rule.isObject()) { finish(task,attempt,"NEEDS_MAPPING","需配置该审批的组织及物料映射",null); return; }
+        try {
+            var source=adapter.normalize(approval,null);
+            String org=rule.path("organization").asText();
+            if(org.isBlank()) throw new IllegalArgumentException("缺少组织映射");
+            List<Map<String,Object>> lines=new ArrayList<>();
+            for(Object item:(List<?>)source.fields().get("items")) {
+                Map<?,?> values=(Map<?,?>)item;
+                String original=Objects.toString(values.get("materialCode"),"");
+                JsonNode material=rule.path("materials").path(original);
+                String code=material.path("code").asText(),unit=material.path("unit").asText();
+                if(code.isBlank()||unit.isBlank()) throw new IllegalArgumentException("缺少物料及单位映射");
+                BigDecimal qty=new BigDecimal(Objects.toString(values.get("quantity"),"0"));
+                if(qty.signum()<=0) throw new IllegalArgumentException("采购数量无效");
+                lines.add(Map.of("entryreqorg_number",org,"linetype_number","010","material_number",code,
+                        "unit_number",unit,"applyqty",qty,"entrypurog_number",org,"reqdate",source.fields().get("expectedDeliveryDate")));
+            }
+            String no="FKTEST-"+id.replace("-","").substring(0,16);
+            Map<String,Object> request=new LinkedHashMap<>(Map.of("org_number",org,"billno",no,"billtype_number","pm_PurApplyBill_STD_BT_S",
+                    "biztype_number","110","biztime",LocalDate.now(ZoneId.of("Asia/Shanghai")).toString(),"currency_number","CNY",
+                    "comment","联调测试："+id,"billentry",lines,"trdbillno",id));
+            var mapping=Map.of("原始审批字段",source.fields(),"测试映射规则",rule,"金蝶请求",request);
+            String payload=json.writeValueAsString(mapping);
+            db.update("UPDATE sync_task SET request_payload=? WHERE id=?",payload,task);
+            var headers=api.kingdeeHeaders();
+            JsonNode found=find(headers,no);
+            if(found==null) {
+                JsonNode result=api.createPurchase(headers,no,request);
+                if(!result.path("status").asBoolean()) throw new IllegalStateException("金蝶暂存建单失败");
+                found=find(headers,no);
+            }
+            if(found==null || !org.equals(found.path("org_number").asText()))
+                throw new IllegalStateException("建单回查未匹配");
+            db.update("""
+                INSERT INTO document_relation(instance_id,kingdee_organization_code,kingdee_form_id,document_no,kingdee_document_id,document_status)
+                VALUES(?,?,'pm_purapplybill',?,?,?) ON DUPLICATE KEY UPDATE document_status=VALUES(document_status),updated_at=CURRENT_TIMESTAMP
+                """,id,org,no,found.path("id").asText(),found.path("billstatus").asText());
+            finish(task,attempt,"VERIFIED",null,payload);
+        } catch(IllegalArgumentException ex) {
+            finish(task,attempt,"NEEDS_MAPPING",ex.getMessage(),null);
+        } catch(Exception ex) {
+            finish(task,attempt,"FAILED",ex.getClass().getSimpleName(),null);
+        }
+    }
+
+    private JsonNode find(Map<String,String> headers,String no) throws Exception {
+        JsonNode found=null;
+        for(JsonNode row:api.kingdeeList(headers,1,10,Map.of("billno",List.of(no))).path("data").path("rows"))
+            if(no.equals(row.path("billno").asText())) {
+                if(found!=null) throw new IllegalStateException("重复金蝶单号");
+                found=row;
+            }
+        return found;
+    }
+
+    private void finish(long task,int attempt,String status,String error,String payload) {
+        db.update("UPDATE sync_task SET status=?,last_error=?,request_payload=COALESCE(?,request_payload),updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                status,error,payload,task);
+        db.update("INSERT INTO sync_log(task_id,attempt_no,operation,outcome,error_message) VALUES(?,?,?,?,?)",
+                task,attempt,"FEISHU_PURCHASE_APPROVAL",status,error);
+    }
+
+    synchronized Map<String,Object> mapping(String id) throws Exception {
+        String raw=db.queryForObject("SELECT raw_payload FROM approval_record WHERE instance_id=? AND approval_code=?",String.class,id,template);
+        var source=adapter.normalize(json.readTree(raw),null);
+        if(source.status()!=Models.ApprovalStatus.APPROVED) throw new IllegalArgumentException("审批尚未通过");
+        List<String> codes=new ArrayList<>();
+        for(Object item:(List<?>)source.fields().get("items")) {
+            String code=Objects.toString(((Map<?,?>)item).get("materialCode"),"");
+            if(!codes.contains(code)) codes.add(code);
+        }
+        Set<Map<String,String>> options=new LinkedHashSet<>();
+        db.query("SELECT organization_code,material_code,material_name,unit_code FROM integration_material_catalog WHERE active=TRUE AND unit_code<>''",
+            rs -> { options.add(Map.of("organization",rs.getString(1),"code",rs.getString(2),
+                "name",rs.getString(3),"unit",rs.getString(4))); });
+        for(String data:db.queryForList("SELECT raw_payload FROM kingdee_purchase_snapshot",String.class)) {
+            JsonNode row=json.readTree(data);
+            String org=row.path("org_number").asText();
+            for(JsonNode line:row.path("billentry")) {
+                String code=line.path("material_number").asText(), unit=line.path("unit_number").asText();
+                if(!org.isBlank()&&!code.isBlank()&&!unit.isBlank())
+                    options.add(Map.of("organization",org,"code",code,"unit",unit,"name",line.path("material_name").asText()));
+            }
+        }
+        return Map.of("sourceCodes",codes,"options",options);
+    }
+
+    record MappingRequest(String organization,Map<String,MaterialChoice> materials) {}
+    record MaterialChoice(String code,String unit) {}
+
+    synchronized Map<String,Object> saveMapping(String id,MappingRequest request) throws Exception {
+        if(db.queryForObject("SELECT COUNT(*) FROM document_relation WHERE instance_id=? AND kingdee_form_id='pm_purapplybill'",Integer.class,id)>0)
+            throw new IllegalArgumentException("该审批已有金蝶单据");
+        Map<String,Object> available=mapping(id);
+        List<?> codes=(List<?>)available.get("sourceCodes");
+        Set<?> options=(Set<?>)available.get("options");
+        if(request.materials()==null || request.organization()==null || !request.materials().keySet().equals(new HashSet<>(codes)))
+            throw new IllegalArgumentException("请为每种审批物料配置映射");
+        for(MaterialChoice choice:request.materials().values()) {
+            if(choice==null || options.stream().noneMatch(option -> {
+                Map<?,?> item=(Map<?,?>)option;
+                return request.organization().equals(item.get("organization")) && choice.code().equals(item.get("code")) && choice.unit().equals(item.get("unit"));
+            })) throw new IllegalArgumentException("请选择目录内已验证的测试物料及单位");
+        }
+        String rule=json.writeValueAsString(Map.of("organization",request.organization(),"materials",request.materials(),"testOnly",true));
+        db.update("""
+            INSERT INTO purchase_approval_mapping(instance_id,rule_json) VALUES(?,?)
+            ON DUPLICATE KEY UPDATE rule_json=VALUES(rule_json),updated_at=CURRENT_TIMESTAMP
+            """,id,rule);
+        return Map.of("saved",true);
+    }
+    List<Map<String,Object>> approvals() {
+        return db.queryForList("""
+            SELECT a.instance_id,a.approval_status,a.updated_at,t.status,t.last_error,
+               (SELECT MIN(r.document_no) FROM document_relation r WHERE r.instance_id=a.instance_id AND r.kingdee_form_id='pm_purapplybill') document_no
+            FROM approval_record a LEFT JOIN sync_task t ON t.task_key=CONCAT('REAL_PURCHASE:',a.instance_id)
+            WHERE a.approval_code=? AND a.business_type='PROCUREMENT' ORDER BY a.updated_at DESC
+            """,template);
+    }
+}
