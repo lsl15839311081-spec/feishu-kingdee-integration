@@ -1,6 +1,11 @@
 package cn.team.integration;
 
+import cn.team.integration.business.finance.FinanceInvoiceOcr;
 import cn.team.integration.business.finance.FinanceService;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashSet;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -23,6 +28,8 @@ class RealFinancePreview implements ApplicationRunner {
     private final FinanceService finance;
     private final ObjectMapper json;
     private final String instanceId;
+    @Value("${integration.real-test.finance-ocr-executable:}")
+    private String ocrExecutable;
 
     RealFinancePreview(EnterpriseApiClient api, FinanceService finance, ObjectMapper json,
                        @Value("${integration.real-test.finance-instance:}") String instanceId) {
@@ -44,6 +51,9 @@ class RealFinancePreview implements ApplicationRunner {
         JsonNode approval = api.readApproval(instanceId);
         var document = preview(approval, rules);
         JsonNode rule = rules.path(approval.path("approval_code").asText());
+        if (rule.has("kingdeeReadback")) {
+            verifyKingdeeLookups(document, rule.path("kingdeeReadback"));
+        }
         if (rule.has("invoiceAttachmentControlIds")) {
             var links = FinanceApprovalAttachments.links(form(approval),
                     stringSet(rule.path("invoiceAttachmentControlIds")),
@@ -51,8 +61,28 @@ class RealFinancePreview implements ApplicationRunner {
             if (links.isEmpty()) {
                 throw new IllegalArgumentException("No attachments found in configured invoice controls");
             }
+            var invoiceNumbers = new HashSet<String>();
             for (var link : links) {
-                FinanceApprovalAttachments.verifyDownload(link);
+                if (ocrExecutable.isBlank()) {
+                    FinanceApprovalAttachments.download(link, OutputStream.nullOutputStream());
+                    continue;
+                }
+                Path image = Files.createTempFile("finance-invoice-", ".img");
+                try {
+                    try (var output = Files.newOutputStream(image)) {
+                        FinanceApprovalAttachments.download(link, output);
+                    }
+                    String number = FinanceInvoiceOcr.recognizeImage(image, Path.of(ocrExecutable));
+                    if (!invoiceNumbers.add(number)) {
+                        throw new IllegalArgumentException("Duplicate invoice number in this approval");
+                    }
+                } finally {
+                    Files.deleteIfExists(image);
+                }
+            }
+            if (!ocrExecutable.isBlank()) {
+                LoggerFactory.getLogger(RealFinancePreview.class).info(
+                        "Finance invoice recognition passed: files={}", invoiceNumbers.size());
             }
             LoggerFactory.getLogger(RealFinancePreview.class).info(
                     "Finance invoice attachment download passed: files={}", links.size());
@@ -60,6 +90,49 @@ class RealFinancePreview implements ApplicationRunner {
         LoggerFactory.getLogger(RealFinancePreview.class).info(
                 "Finance preview passed: business={}, expenseType={}, lines={}",
                 document.businessType(), document.fields().get("expenseType"), document.lines().size());
+    }
+
+    private void verifyKingdeeLookups(Models.DocumentRequest document, JsonNode config) throws Exception {
+        var queries = new RealFinanceKingdeeQueries(api, json);
+        if (config.has("expenseItems")) {
+            var names = new java.util.LinkedHashSet<String>();
+            for (var line : document.lines()) {
+                Object name = line.getOrDefault("expenseCategory", line.get("expenseItem"));
+                if (name instanceof String text && !text.isBlank()) {
+                    names.add(text);
+                }
+            }
+            if (names.isEmpty()) {
+                throw new IllegalArgumentException("No mapped expense names for Kingdee lookup");
+            }
+            for (String name : names) {
+                queries.findCode(config.path("expenseItems"), name)
+                        .orElseThrow(() -> new IllegalStateException("Expense item not found in Kingdee"));
+            }
+        }
+        if (config.has("payees")) {
+            String name = config.path("testPayeeName").asText();
+            queries.findCode(config.path("payees"), name)
+                    .orElseThrow(() -> new IllegalStateException("Test payee not found in Kingdee"));
+        }
+        if (config.has("documents")) {
+            var rows = queries.query(config.path("documents"),
+                    Map.of("source", json.getNodeFactory().textNode(document.instanceId())));
+            if (rows.size() > 1) {
+                throw new IllegalStateException("Multiple Kingdee documents match this approval");
+            }
+            if (!rows.isEmpty()) {
+                var contract = config.path("documents");
+                var row = rows.get(0);
+                String source = row.at(contract.path("sourcePointer").asText()).asText();
+                String status = row.at(contract.path("statusPointer").asText()).asText();
+                if (!document.instanceId().equals(source) || status.isBlank()) {
+                    throw new IllegalStateException("Kingdee document source or status could not be verified");
+                }
+            }
+            LoggerFactory.getLogger(RealFinancePreview.class).info(
+                    "Finance Kingdee document lookup passed: matchingRows={}", rows.size());
+        }
     }
 
     Models.DocumentRequest preview(JsonNode approval, JsonNode rules) throws Exception {

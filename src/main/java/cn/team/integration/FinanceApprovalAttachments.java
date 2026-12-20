@@ -59,7 +59,7 @@ final class FinanceApprovalAttachments {
         return uri;
     }
 
-    static void verifyDownload(URI uri) throws IOException {
+    static void download(URI uri, java.io.OutputStream output) throws IOException {
         var connection = (HttpsURLConnection) uri.toURL().openConnection();
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(8_000);
@@ -86,6 +86,7 @@ final class FinanceApprovalAttachments {
                     if (total > MAX_BYTES || System.nanoTime() > deadline) {
                         throw new IOException("Feishu invoice attachment exceeds download limits");
                     }
+                    output.write(buffer, 0, count);
                 }
                 if (total == 0 || (connection.getContentLengthLong() >= 0
                         && total != connection.getContentLengthLong())) {
