@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class AssetsServiceTest {
     private final AssetsService service = new AssetsService(id -> {
         throw new UnsupportedOperationException();
-    });
+    }, new AssetCardQueryService(new MockAssetCardReader()));
 
     @Test
     void legacyAssetSampleMapsToRequisition() {
@@ -146,7 +146,10 @@ class AssetsServiceTest {
                 .containsEntry("新责任人", "USER003")
                 .containsEntry("存放地点", "LOCATION-A");
         assertThat(transfer.lines()).singleElement()
-                .satisfies(line -> assertThat(line).containsEntry("assetName", "Laptop"));
+                .satisfies(line -> assertThat(line)
+                        .containsEntry("assetCode", "FA001")
+                        .containsEntry("assetName", "Laptop")
+                        .containsEntry("cardNumber", "CARD-0001"));
 
         DocumentRequest disposal = service.mapDocument(asset(Map.of(
                 "申请类型", "处置",
@@ -156,6 +159,54 @@ class AssetsServiceTest {
         assertThat(disposal.fields().get("actionType")).isEqualTo("DISPOSAL");
         assertThat(disposal.target().formId()).isEqualTo("ASSET_DISPOSAL");
         assertThat(disposal.fields()).containsEntry("存放地点", "WAREHOUSE-A");
+    }
+
+    @Test
+    void resolvesUniqueAssetNameAndRejectsAmbiguousOrUnknownAssets() {
+        DocumentRequest changeByName = service.mapDocument(asset(Map.of(
+                "actionType", "CHANGE",
+                "assetName", "Laptop",
+                "model", "MODEL-A",
+                "changeReason", "transfer",
+                "changes", Map.of("userCode", "USER002"))));
+        assertThat(changeByName.lines()).singleElement()
+                .satisfies(line -> assertThat(line)
+                        .containsEntry("assetCode", "FA001")
+                        .containsEntry("cardNumber", "CARD-0001"));
+
+        DocumentRequest disposalByName = service.mapDocument(asset(Map.of(
+                "actionType", "DISPOSAL",
+                "assetName", "Laptop",
+                "storageLocation", "WAREHOUSE-A")));
+        assertThat(disposalByName.lines()).singleElement()
+                .satisfies(line -> assertThat(line).containsEntry("assetCode", "FA001"));
+
+        DocumentRequest duplicateNameByCode = service.mapDocument(asset(Map.of(
+                "actionType", "CHANGE",
+                "assetCode", "FA004",
+                "assetName", "Monitor",
+                "changeReason", "transfer",
+                "changes", Map.of("userCode", "USER004"))));
+        assertThat(duplicateNameByCode.lines()).singleElement()
+                .satisfies(line -> assertThat(line).containsEntry("assetCode", "FA004"));
+
+        assertThatThrownBy(() -> service.mapDocument(asset(Map.of(
+                "actionType", "CHANGE",
+                "assetName", "Monitor",
+                "changeReason", "transfer",
+                "changes", Map.of("userCode", "USER002")))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.mapDocument(asset(Map.of(
+                "actionType", "CHANGE",
+                "assetCode", "UNKNOWN",
+                "changeReason", "transfer",
+                "changes", Map.of("userCode", "USER002")))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.mapDocument(asset(Map.of(
+                "actionType", "DISPOSAL",
+                "assetName", "Ghost",
+                "storageLocation", "WAREHOUSE-A"))))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

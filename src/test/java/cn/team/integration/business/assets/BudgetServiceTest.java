@@ -104,6 +104,22 @@ class BudgetServiceTest {
                 .isEqualTo(new BigDecimal("1000"));
     }
 
+    @Test
+    void mockReaderSupportsDepartmentAndExpenseItemDimensions() {
+        BudgetService mockService = new BudgetService(new MockBudgetBalanceReader());
+        BudgetQuery query = new BudgetQuery("ORG001", "DEPT001", "2026", "2026-12", "TRAVEL", null);
+
+        assertThat(mockService.find(query)).get()
+                .extracting(BudgetBalance::availableAmount)
+                .isEqualTo(new BigDecimal("3000"));
+        assertThat(mockService.check(query, new BigDecimal("3000"), "CNY").allowed()).isTrue();
+
+        BudgetCheckResult insufficient = mockService.check(query, new BigDecimal("3001"), "CNY");
+        assertThat(insufficient.allowed()).isFalse();
+        assertThat(insufficient.shortfall()).isEqualByComparingTo("1");
+        assertThat(insufficient.message()).contains("申请预算调剂");
+    }
+
     private static Approval budget(Map<String,Object> fields) {
         return new Approval("FS-BUDGET-001", Business.BUDGET, ApprovalStatus.APPROVED, "USER001", fields);
     }

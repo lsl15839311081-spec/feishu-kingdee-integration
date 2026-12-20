@@ -2,11 +2,11 @@ package cn.team.integration.business.assets;
 
 import java.util.Locale;
 
-/** Fixed-asset application actions. Form identifiers are mock placeholders until Kingdee confirms them. */
+/** Fixed-asset application actions. Target forms are confirmed; form identifiers remain mock placeholders until Kingdee FormIds are provided. */
 public enum AssetAction {
-    REQUISITION("ASSET_REQUISITION"),
-    CHANGE("ASSET_CHANGE"),
-    DISPOSAL("ASSET_DISPOSAL");
+    REQUISITION("ASSET_REQUISITION"), // 资产申请单
+    CHANGE("ASSET_CHANGE"),            // 资产变更单
+    DISPOSAL("ASSET_DISPOSAL");        // 清理申请单
 
     private final String formId;
 

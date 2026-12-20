@@ -15,9 +15,11 @@ import java.util.Map;
 @Service
 public class AssetsService {
     private final FeishuClient feishu;
+    private final AssetCardQueryService assetCards;
 
-    public AssetsService(FeishuClient feishu) {
+    public AssetsService(FeishuClient feishu, AssetCardQueryService assetCards) {
         this.feishu = feishu;
+        this.assetCards = assetCards;
     }
 
     /** Loads an approval for this module before business-specific processing. */
@@ -48,13 +50,22 @@ public class AssetsService {
             String assetName = Fields.text(row, "assetName", "资产名称");
             if (assetCode == null && assetName == null)
                 throw new IllegalArgumentException("Missing assetCode or assetName");
+            Object modelValue = Fields.value(row, "model", "型号", "设备型号");
+            AssetCard card = null;
+            if (action == AssetAction.CHANGE || action == AssetAction.DISPOSAL) {
+                card = assetCards.findUniqueExistingAsset(assetCode, assetName,
+                        modelValue instanceof String value ? value : null);
+                if (assetCode == null) assetCode = card.assetCode();
+                if (assetName == null) assetName = card.assetName();
+            }
             Integer quantity = Fields.positiveInteger(row, "quantity", "数量");
             if (action == AssetAction.REQUISITION && quantity == null)
                 throw new IllegalArgumentException("Missing quantity");
             Map<String,Object> line = new LinkedHashMap<>();
             if (assetCode != null) line.put("assetCode", assetCode);
             if (assetName != null) line.put("assetName", assetName);
-            putIfPresent(line, "model", Fields.value(row, "model", "型号", "设备型号"));
+            if (card != null) putIfPresent(line, "cardNumber", card.cardNumber());
+            putIfPresent(line, "model", modelValue);
             if (quantity != null) line.put("quantity", quantity);
             putIfPresent(line, "expectedUseTime", Fields.value(row, "expectedUseTime", "预计使用时间"));
             putIfPresent(line, "useDepartment", Fields.value(row, "useDepartment", "使用部门"));

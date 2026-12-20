@@ -144,18 +144,24 @@ with tempfile.TemporaryDirectory() as directory:
             expect_error("/sync/events", dict(invalid, instanceId=item["instanceId"] + "-invalid"), 400, "INVALID_INPUT")
         meeting = sample("EXPENSE", "meeting-form")
         meeting_lines = [
-            {"expenseCategory": "场地租赁费", "amount": 400, "remark": "演示场地",
+            {"expenseCategory": "场地租赁费", "expenseItemCode": "DEMO-RENT",
+             "expenseDate": "2026-12-16", "amount": 400, "amountExcludingTax": 380,
+             "taxAmount": 20, "remark": "演示场地",
              "attachmentRefs": ["DEMO-LINE-FILE"]},
             {"expenseCategory": "资料杂费费", "amount": 100},
         ]
         meeting["fields"] = dict(meeting["fields"], expenseType="MEETING_TRAINING", amount=500,
             approvalSerialNo="DEMO-MEETING-SERIAL", expenseReason="演示会议报销",
+            applicationDate="2026-12-16", expenseCompanyCode="DEMO-COMPANY",
+            expenseDepartmentCode="DEMO-DEPARTMENT",
+            payees=[{"payeeRef": "DEMO-PAYEE", "paymentMethod": "DEMO-TRANSFER", "amount": 500}],
             requiresLeaderApproval="是", submittedOnBehalf="否", attachmentRefs=["DEMO-HEADER-FILE"],
             relatedApprovalRefs=["DEMO-RELATED-APPROVAL"], details=meeting_lines)
         meeting_saved = api("/sync/events", meeting)
         meeting_doc = api("/documents/" + meeting_saved["documentNo"])["source"]
         assert meeting_doc["lines"] == meeting_lines
-        for key in ("approvalSerialNo", "expenseReason", "attachmentRefs", "relatedApprovalRefs"):
+        for key in ("approvalSerialNo", "expenseReason", "attachmentRefs", "relatedApprovalRefs",
+                    "applicationDate", "expenseCompanyCode", "expenseDepartmentCode", "payees"):
             assert meeting_doc["fields"][key] == meeting["fields"][key]
         assert meeting_doc["fields"]["requiresLeaderApproval"] is True
         assert meeting_doc["fields"]["submittedOnBehalf"] is False
@@ -165,20 +171,48 @@ with tempfile.TemporaryDirectory() as directory:
         invalid_meeting = dict(meeting, instanceId=RUN + "-bad-meeting",
                                fields=dict(meeting["fields"], requiresLeaderApproval="待定"))
         expect_error("/sync/events", invalid_meeting, 400, "INVALID_INPUT")
+        negative_tax = [dict(meeting_lines[0], amountExcludingTax=-1), meeting_lines[1]]
+        expect_error("/sync/events", dict(meeting, instanceId=RUN + "-bad-tax",
+                     fields=dict(meeting["fields"], details=negative_tax)), 400, "INVALID_INPUT")
         travel_with_allowance = sample("EXPENSE", "travel-allowance")
         travel_with_allowance["fields"] = dict(travel_with_allowance["fields"], amount=1300,
-            mealAllowance=100, travelRequestRef="DEMO-TRIP", projectName="Demo project",
+            mealAllowance=100, additionalExpenseAmount=20, includedTravelExtras=["mealAllowance"],
+            travelRequestRef="DEMO-TRIP", projectName="Demo project",
+            travelTypeCode="DEMO-TRAVEL-TYPE",
             details=[{"transportAmount": 800, "lodgingAmount": 400, "travelerCount": 2,
                       "departureDate": "2026-12-01", "transportMethod": "Demo transport",
                       "attachmentRefs": ["DEMO-ATTACHMENT"]}])
         allowance_saved = api("/sync/events", travel_with_allowance)
         allowance_doc = api("/documents/" + allowance_saved["documentNo"])["source"]
         assert allowance_doc["fields"]["mealAllowance"] == 100
+        assert allowance_doc["fields"]["additionalExpenseAmount"] == 20
+        assert allowance_doc["fields"]["includedTravelExtras"] == ["mealAllowance"]
         assert allowance_doc["fields"]["travelRequestRef"] == "DEMO-TRIP"
+        assert allowance_doc["fields"]["travelTypeCode"] == "DEMO-TRAVEL-TYPE"
         assert allowance_doc["lines"] == travel_with_allowance["fields"]["details"]
         bad_allowance = dict(travel_with_allowance, instanceId=RUN + "-bad-allowance",
                              fields=dict(travel_with_allowance["fields"], mealAllowance=-1))
         expect_error("/sync/events", bad_allowance, 400, "INVALID_INPUT")
+        excluded_fields = dict(travel_with_allowance["fields"], amount=1200, includedTravelExtras=[])
+        excluded = dict(travel_with_allowance, instanceId=RUN + "-travel-excluded", fields=excluded_fields)
+        assert api("/sync/events", excluded)["syncStatus"] == "SAVED"
+        for suffix, fields in (
+            ("travel-total-mismatch", dict(travel_with_allowance["fields"], amount=1320)),
+            ("travel-excluded-mismatch", dict(excluded_fields, amount=1300)),
+            ("travel-unspecified-extras", {k: v for k, v in excluded_fields.items() if k != "includedTravelExtras"}),
+            ("travel-duplicate-extra", dict(excluded_fields, includedTravelExtras=["mealAllowance", "mealAllowance"])),
+            ("travel-absent-extra", dict(excluded_fields, includedTravelExtras=["localTransportAllowance"])),
+        ):
+            instance_id = RUN + "-" + suffix
+            expect_error("/sync/events", dict(travel_with_allowance, instanceId=instance_id, fields=fields),
+                         400, "INVALID_INPUT")
+            expect_error("/sync/" + instance_id, None, 404, "NOT_FOUND")
+        allowance_only_fields = {k: v for k, v in travel_with_allowance["fields"].items() if k != "details"}
+        allowance_only = dict(travel_with_allowance, instanceId=RUN + "-allowance-only",
+                              fields=dict(allowance_only_fields, amount=100))
+        assert api("/sync/events", allowance_only)["syncStatus"] == "SAVED"
+        expect_error("/sync/events", dict(allowance_only, instanceId=RUN + "-allowance-only-mismatch",
+                     fields=dict(allowance_only_fields, amount=101)), 400, "INVALID_INPUT")
         invoice = "0" + str(int(RUN, 16)).zfill(19)[-19:]
         payment = sample("PAYMENT", "payment")
         payment["fields"] = dict(payment["fields"], invoiceNumbers=[invoice], details=[
