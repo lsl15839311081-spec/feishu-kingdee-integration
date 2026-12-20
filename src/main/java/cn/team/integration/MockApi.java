@@ -14,23 +14,10 @@ class MockApi {
     private final MockClients mock;
     private final ApprovalSync sync;
     private final MockApprovalEvents events;
-    private final cn.team.integration.business.supply.FeishuProcurementAdapter procurement;
-    MockApi(MockClients mock, ApprovalSync sync, MockApprovalEvents events,
-            cn.team.integration.business.supply.FeishuProcurementAdapter procurement) {
+    MockApi(MockClients mock, ApprovalSync sync, MockApprovalEvents events) {
         this.mock = mock;
         this.sync = sync;
         this.events = events;
-        this.procurement = procurement;
-    }
-    @PostMapping("/feishu/procurement/preview")
-    Approval previewProcurement(@RequestBody com.fasterxml.jackson.databind.JsonNode input,
-            @RequestParam(name="applicantId", required=false) String applicantId) {
-        return procurement.normalize(input, applicantId);
-    }
-    @PostMapping("/feishu/procurement/sync")
-    ApprovalSync.Result receiveProcurement(@RequestBody com.fasterxml.jackson.databind.JsonNode input,
-            @RequestParam(name="applicantId", required=false) String applicantId) {
-        return events.receive(procurement.normalize(input, applicantId), false);
     }
     @PostMapping("/sync/events")
     ApprovalSync.Result dispatch(@RequestBody Approval input,
@@ -49,6 +36,10 @@ class MockApi {
     Document document(@PathVariable String no) { return mock.getDocument(no); }
 
     record ErrorBody(String code, String message) {}
+    @ExceptionHandler(cn.team.integration.business.supply.MockInventoryService.InsufficientStock.class)
+    ResponseEntity<ErrorBody> insufficientStock() {
+        return ResponseEntity.status(409).body(new ErrorBody("INSUFFICIENT_STOCK", "可用库存不足，整单未出库"));
+    }
     @ExceptionHandler({IllegalArgumentException.class, HttpMessageNotReadableException.class})
     ResponseEntity<ErrorBody> invalid() {
         return ResponseEntity.badRequest().body(new ErrorBody("INVALID_INPUT", "Check required fields, enum values and JSON syntax"));

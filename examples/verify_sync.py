@@ -75,7 +75,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert len(numbers) == 1 and all(r["syncStatus"] == "SAVED" for r in results)
         number = numbers.pop()
         assert api("/documents/" + number)["source"]["instanceId"] == expense["instanceId"]
-        for kind in SAMPLES.keys() - {"EXPENSE", "PAYMENT", "PROCUREMENT", "ASSET"}:
+        for kind in SAMPLES.keys() - {"EXPENSE", "PAYMENT", "PROCUREMENT", "ASSET", "INVENTORY"}:
             assert api("/sync/events", sample(kind, kind))["syncStatus"] == "AWAITING_MODULE"
         procurement = sample("PROCUREMENT", "purchase")
         procurement["fields"] = {"expectedDeliveryDate":"2026-12-20", "items":[

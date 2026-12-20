@@ -1,0 +1,17 @@
+{
+  "businessType": "INVENTORY",
+  "status": "APPROVED",
+  "applicantId": "TEST_USER",
+  "fields": {
+    "organizationCode": "TEST_ORG",
+    "warehouseCode": "MAIN",
+    "items": [
+      {
+        "materialCode": "MAT001",
+        "quantity": 5
+      }
+    ],
+    "direction": "IN"
+  },
+  "instanceId": "MOCK-STOCK-IN"
+}

@@ -1,60 +1,51 @@
-# 供应链后端提交说明
+# C 供应链模块
 
-提交目标为团队仓库 dev/supply 分支。本包按仓库相对路径组织，把 src、examples 和本说明放到仓库根目录。包内为本轮新增或修改的文件，需要结合原团队仓库构建。
+本模块在团队公共流程上处理采购申请及出入库模拟。甲方负责 API 接口和预算系统；当前不会连接或修改真实飞书、金蝶环境。真实接口的请求地址、鉴权、价格与金蝶单据字段，以甲方接口文档为准。
 
-基准提交为 `6f1ff9caddea394e8d9087d3f61e29dcfe33825e`。如果远端公共文件已有新改动，请合并差异后再提交。
+## 已实现
 
-## 分工
+- 采购：飞书采购实例解析、表头/多行明细映射、交货日期、模拟单价及金额自动计算。
+- 出入库：审批通过后建单，出库扣可用量、入库加可用量，按组织、仓库和物料隔离。
+- 同物料多行合计校验；库存不足整单回滚；拒绝/撤销不建单；已建单后的变更/撤销转人工核实，不自动反向冲销。
+- 库存写入、流水、单据同一数据库事务。并发审批锁定库存行；重复审批不重复扣减，响应丢失后查单恢复。
+- 复用 A 的审批、单据关联、同步任务与调用日志。失败后重新投递同一审批可重试，已经失败的尝试保留日志。
+- 库存和流水持久化，重启不重置。采购申请不增加库存；实际入库必须使用独立出入库审批编号。
 
-甲方负责提供 API 接口及预算系统搭建。供应链模块负责飞书采购数据解析、业务字段转换、调用甲方供应链接口及联调。预算侧涉及的查询、校验、扣减和接口参数以甲方提供的业务规则与接口为准，目前此包未实现预算系统。
+## 运行与验收
 
-## 当前已完成
-
-- 飞书采购审批完整实例 JSON 转换，支持 form 数组和 JSON 字符串。
-- 按控件 ID 解析采购表头与费用明细，保留物料编码、数量、名称、规格、费用项目。
-- 期望交付时间转换成交货日期。
-- 模拟价格客户端提供单价，自动计算明细和整单金额。
-- 接入公共审批分发和模拟金蝶建单，复用防重、审批变更识别和持久化。
-- 原始表单预估价格和提交金额单独保留，供联调核对。
-
-## 文件清单
-
-- `src/main/java/cn/team/integration/business/supply/SupplyService.java`
-- `src/main/java/cn/team/integration/business/supply/PurchasePriceClient.java`
-- `src/main/java/cn/team/integration/business/supply/MockPurchasePriceClient.java`
-- `src/main/java/cn/team/integration/business/supply/FeishuProcurementAdapter.java`
-- `src/main/java/cn/team/integration/ApprovalSync.java`
-- `src/main/java/cn/team/integration/MockApi.java`
-- `examples/approvals.json`
-- `examples/feishu_procurement.json`
-- `examples/verify_sync.py`
-- `examples/verify_feishu_procurement.py`
-
-`ApprovalSync.java` 和 `MockApi.java` 属于公共层改动，需要 A 在合并时审查。供应链业务代码位于 business/supply。本包提供后端提交代码，团队演示网页不在本次提交清单中。
-
-## 构建和验证
-
-仓库需要 Java 21、Maven，命令在仓库根目录执行。
+Java 21、Maven，在仓库根目录执行：
 
 ```powershell
 mvn package
 python examples/verify_sync.py
 python examples/verify_feishu_procurement.py
+python examples/verify_inventory.py
+java -jar target/integration-0.1.0.jar
 ```
 
-验证脚本使用临时数据库。`examples/feishu_procurement.json` 为脱敏虚构样例，可用于提交和团队联调。
+Java 测试覆盖出入库、并发竞争、幂等、库存不足回滚与重试、非法数量、组织隔离和采购不改库存。HTTP 脚本另验证重启、流水查询和错误码。GitHub Actions 配置分别运行 H2 与 MySQL 8.4 的库存验证。
 
-新增本地模拟接口：
+## 模拟接口
 
-- POST /mock/feishu/procurement/preview 预览转换结果。
-- POST /mock/feishu/procurement/sync 转换后进入公共采购流程。
+| 接口 | 用途 |
+| --- | --- |
+| POST /mock/feishu/procurement/preview | 飞书采购实例转换预览 |
+| POST /mock/feishu/procurement/sync | 转换并进入公共采购流程 |
+| POST /mock/sync/events | 统一采购/出入库审批处理，失败后使用相同 instanceId 重投 |
+| GET /mock/sync/{instanceId} | 同步结果 |
+| GET /mock/inventory?organizationCode=TEST_ORG&warehouseCode=MAIN&materialCode=MAT001 | 当前可用量 |
+| GET /mock/inventory/movements/{instanceId} | 本次库存变更前后值与对应单号 |
+| GET /mock/materials/MAT001/price | 明确标识 mock 的模拟价格 |
 
-当前仍为 mock 模式。甲方接口就绪后，需按文档实现真实建单、查询及价格客户端。团队版出入库和物料库存查询尚待接入。当前数据里的具体金蝶字段编码仍需按甲方接口确认。
+`examples/inventory_out.json`、`examples/inventory_in.json` 为虚构出入库样例。direction 为 OUT（领料出库）或 IN（退料/入库）。organizationCode、warehouseCode、items 中的物料及正数数量必填；数量最多 6 位小数。同物料多行合计处理。入库不会自动创建未知物料/仓库。
 
-本包从共享资料提取字段结构，未包含共享脚本、认证配置、账号密码、运行数据库或原始业务记录。
+测试初始数据：TEST_ORG / MAIN 下 MAT001、MAT002 各 20 可用量。初始化仅在库存行不存在时写入，不覆盖重启前的库存。查询及流水均返回 `mock: true`，库存口径为 `AVAILABLE_QUANTITY`。库存不足返回 HTTP 409 / INSUFFICIENT_STOCK，输入错误返回 400，不存在的库存或流水返回 404。
 
-## 建议提交信息
+## 仍待甲方接口联调
 
-feat(supply): parse Feishu procurement forms and integrate mock approval flow
+- 真实物料价格：PurchasePriceClient 已分离；目前实现仅提供虚构单价，不能作为真实采购报价。待确认组织、币种、计价单位、含税口径和有效期等参数后接甲方价格 API。
+- 真实出入库：目前库存变更仅落本地模拟数据库。正式环境由甲方金蝶 API 实际过账，本模块查单确认结果并查询可用量，不能同时本地扣库存和 ERP 扣库存。
+- 飞书出入库模板控件 ID 和金蝶表单/单据类型，以已确认的映射及接口契约接入；当前出入库入口接收规范化的虚构 JSON，不宣称真实审批已联通。
+- 模拟仓库不实现跨单位换算、批次/序列号、预留量、跨仓调拨、反审核冲销。若实际单据需要这些字段，按原项目范围和甲方接口补充，不扩展到预算系统搭建。
 
-提交到 dev/supply 后，通过 Pull Request 交由 A 合并至 main。
+公共层修改请 A 审查后合并。提交仅含源码、虚构样例与测试，不包含账号、认证配置、运行数据库或原始业务资料。

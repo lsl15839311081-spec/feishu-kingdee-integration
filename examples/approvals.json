@@ -37,9 +37,15 @@
     "status": "APPROVED",
     "applicantId": "USER001",
     "fields": {
-      "materialCode": "MAT001",
-      "quantity": 3,
-      "direction": "IN"
+      "organizationCode": "TEST_ORG",
+      "warehouseCode": "MAIN",
+      "direction": "IN",
+      "items": [
+        {
+          "materialCode": "MAT001",
+          "quantity": 3
+        }
+      ]
     }
   },
   "ASSET": {

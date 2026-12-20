@@ -33,5 +33,15 @@ jobs:
           MYSQL_URL: jdbc:mysql://127.0.0.1:3306/integration_mock?allowPublicKeyRetrieval=true&sslMode=DISABLED
           MYSQL_USER: integration
           MYSQL_PASSWORD: ci-only
-
-
+      - run: python3 examples/verify_feishu_procurement.py
+      - run: mvn -B -Dtest=InventoryFlowTest test
+        env:
+          JOURNAL_TEST_URL: jdbc:mysql://127.0.0.1:3306/integration_mock?allowPublicKeyRetrieval=true&sslMode=DISABLED
+          JOURNAL_TEST_USER: integration
+          JOURNAL_TEST_PASSWORD: ci-only
+      - run: python3 examples/verify_inventory.py
+        env:
+          SPRING_PROFILES_ACTIVE: mysql
+          MYSQL_URL: jdbc:mysql://127.0.0.1:3306/integration_mock?allowPublicKeyRetrieval=true&sslMode=DISABLED
+          MYSQL_USER: integration
+          MYSQL_PASSWORD: ci-only
