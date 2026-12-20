@@ -1,6 +1,6 @@
 # D 模块：固定资产与预算
 
-本模块负责固定资产领用、变更、处置，以及预算查询、联动校验、预算余额同步和字段映射。已支持甲方 2026-12-15 资料来源中的飞书固定资产申请字段（“申请类型”和“明细”多行）；金蝶侧目标单据已确认：领用 → 资产申请单、转移 → 资产变更单、处置 → 清理申请单（2026-12-18），FormId 和接口字段仍待提供；资产查询和预算数据当前使用 Mock 接口。
+本模块负责固定资产领用、变更、处置，以及预算查询、联动校验、预算余额同步和字段映射。已支持甲方 2026-12-15 资料来源中的飞书固定资产申请字段（“申请类型”和“明细”多行），并按 2026-12-20 的真实模板控件 ID 增加了飞书表单解析适配（真实审批实例仍待获取）；金蝶侧目标单据已确认：领用 → 资产申请单、转移 → 资产变更单、处置 → 清理申请单（2026-12-18），FormId 和接口字段仍待提供；资产查询和预算数据当前使用 Mock 接口。
 
 本分支只新增 `business/assets` 下的业务代码、测试和样例，没有修改公共集成层的代码；另有一个测试用于验证 `ApprovalSync.receive` 与 D 模块映射的接入方式。
 
@@ -41,7 +41,7 @@
 - 仍兼容 `examples/approvals.json` 中无 `actionType`、无“明细”的旧 ASSET 样例；无 `actionType` 时按 `REQUISITION` 处理。
 - 测试表单的 `资产编码` 不是必填项：领用仍只要求 `assetName`/`assetCode` 至少有一个；转移和处置必须能用有效资产编码找到卡片，或在缺编码时按当前 Mock 资产数据按名称（+型号）唯一匹配。找不到或匹配到多张卡片都会抛出 `IllegalArgumentException` 并提示补充有效资产编码。
 - `line` 中的 `model`、`expectedUseTime`、`useDepartment`、`responsiblePerson` 原样传递，不强制转换类型。
-- “明细”中的名称/部门/责任人字段目前只支持中文标签和上述英文字段名；如果实际 Feishu API 使用控件 ID，需要 A 提供样例后补充映射。
+- 固定资产测试模板的真实控件 ID 已通过 A 提供的模板定义确认，`FeishuAssetFormAdapter` 负责把控件 ID 转为上述兼容字段；真实审批实例的 form 样例尚未取得，待模板成功提交后回归验证。
 - 2026-12-16 已从测试表单确认：选择“转移”时新增 `变更原因`、`转入部门`、`新责任人`、`存放地点`；选择“处置”时新增 `存放地点`；`领用` 没有额外条件字段。
 
 ### 金蝶目标单据（2026-12-18 确认）
@@ -60,6 +60,14 @@
   - 返回字段：资产编码、卡片编号、资产名称、型号、资产类别、组织、使用部门、责任人、存放地点、使用状态、是否在库。
 - `AssetCardQueryService.findUniqueExistingAsset(assetCode, assetName, model)`：转移/处置映射校验。优先按资产编码查找；没有编码时按名称（可加型号）唯一匹配；编码不存在、名称找不到或不唯一时失败并提示补充资产编码。
 - 当前 Mock 数据由 `MockAssetCardReader` 提供，真实金蝶资产卡片读取适配器仍待接入。调用人部门应由公共层根据飞书用户/部门映射传入。
+
+### 真实飞书固定资产表单控件适配（2026-12-20）
+
+- 新增 `FeishuAssetFormAdapter`，控件 ID 取自 `examples/asset-template-fields.json`（模板编码 `E111E742-A4C4-43AB-907D-75857CE6A925`）。
+- 解析顶层控件：`申请类型`、`必要性说明`、`变更原因`、`转入部门`、`新责任人`、`存放地点`、`是否需要相关人员审批`；解析 `明细` 中的资产编码、名称、型号、备注(型号)、数量、预计使用时间、使用部门、责任人、备注。
+- 输出 `Approval.fields` 使用规范化键（如 `actionType`、`necessity`、`changeReason`、`transferInDepartment`、`newResponsiblePerson`、`storageLocation`、`assets`）；支持 `form` 为数组或 JSON 字符串。
+- `AssetsService` 会保留行数据中的 `modelRemark`、`remark`；真实模板要求 `申请类型` 必须存在且为文本。
+- 合成样例见 `examples/feishu_asset.json`（仅用于测试，不是真实审批数据）。真实模板已订阅，但尚无成功提交的实例（创建测试实例缺少实际 `open_department_id`），因此还需真实 form 样例最终核验。
 
 ## 2. 预算查询与校验
 
@@ -95,11 +103,9 @@
 
 ### 固定资产
 
-当前公共 Mock 入口 `MockApprovalEvents` 只映射 EXPENSE，ASSET 仍返回 `AWAITING_MODULE`。接入时，在审批已通过且需要建单的情况下，对 `Business.ASSET` 使用 `assetsService.mapDocument(approval)`（或把同一个函数交给 `ApprovalSync.receive`），预期返回带目标表单和资产明细行的 `DocumentRequest`，公共层保存后状态为 `SAVED`。
+主分支已通过 `MockApprovalEvents` 将 `Business.ASSET` 交给 `assetsService.mapDocument`，`MockDashboardApi` 提供 `/mock/dashboard/assets/query` 和 `/mock/dashboard/budget/sync` 测试入口；`examples/verify_sync.py` 的 ASSET 样例已按 `SAVED` 校验。真实固定资产单据的目标 FormId、请求体和字段映射仍需接入金蝶测试账套验证。
 
-接入后 `examples/verify_sync.py` 中 ASSET 的预期需要从 `AWAITING_MODULE` 调整为 `SAVED`，并建议增加领用/变更/处置和重复推送样例。
-
-飞书填单选择资产时，公共层需要按当前飞书用户映射出部门编码，调用 `AssetCardQueryService.findVisible(query, requesterDepartmentCode)` 返回选项；不能在返回结果中暴露其他部门的已分配资产。
+飞书填单选择资产时，公共层需要按当前飞书用户映射出部门编码，调用 `AssetCardQueryService.findVisible(query, requesterDepartmentCode)` 返回选项；不能在返回结果中暴露其他部门的已分配资产。当前 MockDashboard 的资产查询使用 Mock 数据，真实飞书填单查询接口待接入。
 
 ### 预算
 
@@ -113,12 +119,12 @@
 
 B/C 可以直接注入 `BudgetService` 调用 `check(BudgetQuery, amount, currency)`；如果由飞书侧发起，需要 A 提供对应的接收接口。真实金蝶预算余额查询适配器需实现 `BudgetBalanceReader`。
 
-预算余额同步接口由公共层决定触发方式（定时或按需）：调用 `BudgetBalanceSyncService.sync()`，并由飞书侧实现 `FeishuBudgetOptions`，或者复用 `MockFeishuBudgetOptions` 的模拟数据。当前本分支只提供 Mock 端口和业务服务，未直接写飞书。
+预算余额同步接口由公共层决定触发方式（定时或按需）：调用 `BudgetBalanceSyncService.sync()`，并由飞书侧实现 `FeishuBudgetOptions`，或者复用 `MockFeishuBudgetOptions` 的模拟数据。`MockDashboardApi` 当前已提供 `/mock/dashboard/budget/sync` 测试入口和 `/mock/dashboard/budget/check` 查询入口；真实飞书写入适配器和定时任务待接入。
 
 ### 其他
 
 - 本分支在 `pom.xml` 增加了 `spring-boot-starter-test`（`test` scope），用于单元测试。如团队有统一测试依赖安排，可在合并时调整。
-- 需要 A 确认的真实字段：飞书审批数据进入 `Approval.fields` 时字段键是中文标签、控件 ID 还是统一英文键；需提供一份固定资产申请的脱敏原始样单。
+- 飞书固定资产模板的控件 ID 已确认（见 `examples/asset-template-fields.json`）；仍需成功发起一笔真实固定资产审批，提供脱敏 form 样例和真实回调事件，以验证 `FeishuAssetFormAdapter` 的实际取值以及人员/部门编码。
 - 需要甲方/A 提供的内容：资产申请单、资产变更单、清理申请单的 FormId 和接口字段文档；飞书 `存放地点`、`转入部门`、`新责任人` 等字段到金蝶的实际映射；预算维度、预算年度/期间格式、币种及金额口径。
 
 ## 4. 测试
@@ -127,10 +133,10 @@ B/C 可以直接注入 `BudgetService` 调用 `check(BudgetQuery, amount, curren
 mvn test
 ```
 
-当前包含 `AssetsServiceTest`、`AssetCardQueryServiceTest`、`BudgetServiceTest`、`BudgetBalanceSyncServiceTest` 和 `AssetsIntegrationTest`，共 25 个测试。覆盖旧样例兼容、飞书中文表单字段与多行明细、中文申请类型别名（含“转移”）、转移/处置条件字段、资产编码/名称唯一匹配与歧义拒绝、资产可见范围筛选、非法字段、预算通过/不足/未找到/币种不一致、部门+费用项目维度、Mock 预算数据和预算同步，以及把 `assetsService::mapDocument` 传给 `ApprovalSync.receive` 后的建单与重复推送查回。
+当前包含 `AssetsServiceTest`、`AssetCardQueryServiceTest`、`FeishuAssetFormAdapterTest`、`BudgetServiceTest`、`BudgetBalanceSyncServiceTest` 和 `AssetsIntegrationTest`，共 28 个 D 模块测试。覆盖旧样例兼容、飞书中文表单字段与多行明细、真实资产模板控件 ID 解析、中文申请类型别名（含“转移”）、转移/处置条件字段、资产编码/名称唯一匹配与歧义拒绝、资产可见范围筛选、非法字段、预算通过/不足/未找到/币种不一致、部门+费用项目维度、Mock 预算数据和预算同步，以及把 `assetsService::mapDocument` 传给 `ApprovalSync.receive` 后的建单与重复推送查回。
 
-尚未实现：真实金蝶资产卡片/预算查询适配器、真实金蝶资产单据接口及 FormId、真实飞书写入和定时同步、项目预算工作单元管理。这些需要公共读取契约和甲方字段资料后继续。
+尚未实现：真实飞书固定资产审批实例端到端验证、真实金蝶资产卡片/预算查询适配器、真实金蝶资产单据接口及 FormId、真实飞书写入和定时同步、项目预算工作单元管理。这些需要测试环境访问、甲方字段资料及三方联调后继续。
 
 ## A 集成联调补充（2026-12-20）
 
-已通过飞书审批后台及实际定义 API 核对固定资产模板 definitionCode 为 E111E742-A4C4-43AB-907D-75857CE6A925，并在测试飞书应用订阅；虚拟机飞书长连接已建立。真实控件及选项元数据见 [asset-template-fields.json](../examples/asset-template-fields.json)，其中数量为 input 字符串控件、明细为 fieldList、型号为关联多维表格的 radioV2、部门及责任人为对象/人员控件。模板定义可直接用于下一步编写控件 ID 解析。历史实例查询返回零条，创建测试实例的部门映射失败（需实际 open_department_id），所以还没有真实实例 form 或实际回调样例。所有原始详情仅存测试虚拟机。
+已通过飞书审批后台及实际定义 API 核对固定资产模板 definitionCode 为 E111E742-A4C4-43AB-907D-75857CE6A925，并在测试飞书应用订阅；虚拟机飞书长连接已建立。真实控件及选项元数据见 [asset-template-fields.json](../examples/asset-template-fields.json)，其中数量为 input 字符串控件、明细为 fieldList、型号为关联多维表格的 radioV2、部门及责任人为对象/人员控件。已按该定义实现 `FeishuAssetFormAdapter` 控件 ID 解析，并用合成样例 `examples/feishu_asset.json` 验证；全量 Java 测试现为 47 项通过。历史实例查询返回零条，创建测试实例的部门映射失败（需实际 open_department_id），所以还没有真实实例 form 或实际回调样例。所有原始详情仅存测试虚拟机。
