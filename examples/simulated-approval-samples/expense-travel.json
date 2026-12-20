@@ -1,0 +1,229 @@
+{
+  "simulation": true,
+  "source": "SIMULATED_FROM_REAL_TEMPLATE",
+  "event": {
+    "definition_code": "908D8523-32F6-46CC-B43F-186E7733FFE6",
+    "approval_code": "908D8523-32F6-46CC-B43F-186E7733FFE6",
+    "instance_code": "MOCK-EXPENSE-TRAVEL",
+    "event": "approve",
+    "type": "approval"
+  },
+  "details": {
+    "approval_name": "金蝶测试 费用报销-差旅",
+    "approval_code": "908D8523-32F6-46CC-B43F-186E7733FFE6",
+    "instance_code": "MOCK-EXPENSE-TRAVEL",
+    "status": "APPROVED",
+    "user_id": "MOCK-FS-USER-001",
+    "department_id": "MOCK-FS-DEPT-001",
+    "form": [
+      {
+        "id": "widget17920722070620001",
+        "name": "流水号",
+        "type": "serialNumber",
+        "value": "MOCK-TRAVEL-001",
+        "ext": null
+      },
+      {
+        "id": "widget17918911609280001",
+        "name": "出差申请单",
+        "type": "connect",
+        "value": [
+          "MOCK-TRIP-001"
+        ],
+        "ext": null
+      },
+      {
+        "id": "widget16510509704570001",
+        "name": "出差缘由",
+        "type": "textarea",
+        "value": "接口演练",
+        "ext": null
+      },
+      {
+        "id": "widget17920722760310001",
+        "name": "项目名称",
+        "type": "input",
+        "value": "模拟项目",
+        "ext": null
+      },
+      {
+        "id": "widget16510509950440001",
+        "name": "费用明细",
+        "type": "fieldList",
+        "value": [
+          [
+            {
+              "id": "widget17920724019330001",
+              "name": "出发日期",
+              "type": "date",
+              "value": "2026-12-21T00:00:00+08:00",
+              "ext": null
+            },
+            {
+              "id": "widget17920742166920001",
+              "name": "出发地址",
+              "type": "address",
+              "value": "广州（模拟）",
+              "ext": null
+            },
+            {
+              "id": "widget17920724294260001",
+              "name": "到达日期",
+              "type": "date",
+              "value": "2026-12-21T00:00:00+08:00",
+              "ext": null
+            },
+            {
+              "id": "widget17920742228600001",
+              "name": "到达地址",
+              "type": "address",
+              "value": "深圳（模拟）",
+              "ext": null
+            },
+            {
+              "id": "widget17920724501210001",
+              "name": "人数",
+              "type": "number",
+              "value": 1,
+              "ext": null
+            },
+            {
+              "id": "widget17920725357270001",
+              "name": "交通工具",
+              "type": "radioV2",
+              "value": "火车/高铁",
+              "ext": null,
+              "option": {
+                "key": "mv9lpub4-jfhlnr6q709-0",
+                "text": "火车/高铁"
+              }
+            },
+            {
+              "id": "widget17918915363570001",
+              "name": "交通费",
+              "type": "amount",
+              "value": 100,
+              "ext": {
+                "currency": "CNY",
+                "currencyRange": [
+                  "CNY"
+                ]
+              }
+            },
+            {
+              "id": "widget17920728426040001",
+              "name": "住宿费",
+              "type": "amount",
+              "value": 100,
+              "ext": {
+                "currency": "CNY",
+                "currencyRange": [
+                  "CNY"
+                ]
+              }
+            },
+            {
+              "id": "widget17920728909670001",
+              "name": "其它费用",
+              "type": "amount",
+              "value": 0,
+              "ext": {
+                "currency": "CNY",
+                "currencyRange": [
+                  "CNY"
+                ]
+              }
+            },
+            {
+              "id": "widget17918925499240001",
+              "name": "备注",
+              "type": "input",
+              "value": "模拟数据",
+              "ext": null
+            }
+          ]
+        ],
+        "ext": null
+      },
+      {
+        "id": "widget17918917875630001",
+        "name": "伙食补助",
+        "type": "amount",
+        "value": 50,
+        "ext": {
+          "currency": "CNY",
+          "currencyRange": [
+            "CNY"
+          ]
+        }
+      },
+      {
+        "id": "widget17918920800470001",
+        "name": "说明 1",
+        "type": "text",
+        "value": "模拟补助",
+        "ext": null
+      },
+      {
+        "id": "widget17918942046240001",
+        "name": "市内交通补助",
+        "type": "amount",
+        "value": 20,
+        "ext": {
+          "currency": "CNY",
+          "currencyRange": [
+            "CNY"
+          ]
+        }
+      },
+      {
+        "id": "widget17918939718630001",
+        "name": "说明 2",
+        "type": "text",
+        "value": "模拟补助",
+        "ext": null
+      },
+      {
+        "id": "widget17921350986820001",
+        "name": "其它费用",
+        "type": "amount",
+        "value": 0,
+        "ext": {
+          "currency": "CNY",
+          "currencyRange": [
+            "CNY"
+          ]
+        }
+      },
+      {
+        "id": "widget17918918850330001",
+        "name": "合计总金额",
+        "type": "formula",
+        "value": 270,
+        "ext": null
+      },
+      {
+        "id": "widget17921292946710001",
+        "name": "是否需要相关人员审批",
+        "type": "radioV2",
+        "value": "否",
+        "ext": null,
+        "option": {
+          "key": "mvajidsf-ebl5329ws1n-0",
+          "text": "否"
+        }
+      },
+      {
+        "id": "widget17933471200580001",
+        "name": "是否为他人代提交",
+        "type": "radioV2",
+        "value": "否",
+        "ext": null,
+        "option": {
+          "key": "mvuoklvf-7y44bos79qd-0",
+          "text": "否"
+        }
+      }
+    ]
+  }
+}

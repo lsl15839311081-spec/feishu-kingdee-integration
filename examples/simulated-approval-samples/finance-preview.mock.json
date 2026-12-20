@@ -1,0 +1,40 @@
+{
+  "908D8523-32F6-46CC-B43F-186E7733FFE6": {
+    "type": "TRAVEL", "currency": "CNY",
+    "fields": {
+      "amount": "widget17918918850330001",
+      "expenseReason": "widget16510509704570001",
+      "projectName": "widget17920722760310001",
+      "mealAllowance": "widget17918917875630001",
+      "localTransportAllowance": "widget17918942046240001",
+      "additionalExpenseAmount": "widget17921350986820001"
+    },
+    "includedTravelExtras": ["mealAllowance","localTransportAllowance","additionalExpenseAmount"],
+    "detailControlId": "widget16510509950440001",
+    "lineFields": {
+      "departureDate": "widget17920724019330001",
+      "departureLocation": "widget17920742166920001",
+      "arrivalDate": "widget17920724294260001",
+      "arrivalLocation": "widget17920742228600001",
+      "travelerCount": "widget17920724501210001",
+      "transportMethod": "widget17920725357270001",
+      "transportAmount": "widget17918915363570001",
+      "lodgingAmount": "widget17920728426040001",
+      "otherAmount": "widget17920728909670001"
+    }
+  },
+  "FE4B99C5-D682-4197-B689-3B3089E81F91": {
+    "type": "PAYMENT", "deriveAmountFromLines": true,
+    "fields": {
+      "bankAccountRef": "widget16510493228640001",
+      "paymentControl": "widget17920542851380001",
+      "paymentDate": "widget16510493109960001"
+    },
+    "detailControlId": "widget17926526645770001",
+    "lineFields": {
+      "expenseItem": "widget17924595150330001",
+      "paymentReason": "widget16510492382000001",
+      "amount": "widget16510492513760001"
+    }
+  }
+}
