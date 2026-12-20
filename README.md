@@ -148,10 +148,12 @@ BCD 最新提交已合并至集成测试分支，B 财务校验、C 出入库事
 
 - EnterpriseApiClient 提供真实飞书审批详情、金蝶统一鉴权、查询及幂等保存调用。B/C/D 可通过该组件接入经实际账套验证的表单 API。保存前必须按业务来源编号查单，回查匹配后再登记关系。
 - 采购的真实建单及回查继续沿用现有实现。其他模块先由 RealApprovalCapture 保存真实详情和状态，待对应模块适配实际字段及金蝶 API 后接入真实建单。Mock 业务分发维持独立。
-- examples/approval-templates.example.json 是测试模板配置样例，复制至服务器凭证目录 approval-templates.json。采购和固定资产已验证模板编号及订阅。
+- examples/approval-templates.example.json 是测试模板配置样例，复制至服务器凭证目录 approval-templates.json。两套采购、固定资产、综合报销、会议/培训报销、差旅报销和支付申请共七套模板已验证定义及事件订阅。
 - scripts/feishu_approval_receiver.py 依赖 lark-oapi，使用飞书长连接接收已配置模板的事件；查询审批详情后在私有目录 approval-events 保存事件和解析得到的 form。Java 定时任务根据实例 ID 再次查询飞书原始详情并保存 approval_record。轮询作为补偿。
 - 固定资产模板已获取完整真实定义，脱敏控件 ID、控件类型及固定选项见 examples/asset-template-fields.json。D 已据此完成控件字段适配，并用真实脱敏领用回调/实例详情样例验证；转移/处置真实样例及金蝶目标 API 仍待联调。该模板此前无历史实例，测试创建时部门控件要求实际 open_department_id，应用通讯录权限仍需补齐。审批中心的网页入口打开桌面客户端。禁止将原始业务明细、凭证或人员信息提交 GitHub。
-- 当前网页登录的审批管理员列表中仅可见采购、固定资产两套测试模板；财务、库存模板尚未获得。跨模板审批列表 API 返回缺少 approval:approval.list:readonly，通讯录 API 返回缺少通讯录读取权限。
+- 指定模板的定义、实例查询和事件订阅可用。综合报销及会议/培训报销已取得真实审批回调及完整表单；脱敏样例和五套新增模板的字段定义在 examples/real-approval-samples/。差旅需要可关联的出差申请，支付需要测试银行账户，第二套采购需要通过多维表格联动控件校验。跨模板审批列表及通讯录权限仍待审批；库存模板尚未取得。
+
+- examples/finance-preview.example.json 包含已验证的综合报销和会议/培训报销控件映射；综合报销按实际明细金额合计，会议/培训校验表单总金额。真实财务预览为只读字段校验，需要目标金蝶单据 API 合同及编码映射才能开启真实建单。
 
 ### 真实公共基础资料
 

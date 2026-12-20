@@ -13,6 +13,19 @@ class RealFinancePreviewTest {
             new RealFinancePreview(null, new FinanceService(null), json, "INSTANCE");
 
     @Test
+    void mapsBothCapturedFinanceApprovalForms() throws Exception {
+        var rules = json.readTree(java.nio.file.Path.of("examples/finance-preview.example.json").toFile());
+        for (String tag : java.util.List.of("expense-general", "expense-meeting")) {
+            var approval = json.readTree(java.nio.file.Path.of(
+                    "examples/real-approval-samples/" + tag + "-real-sample.json").toFile()).path("details");
+            var actual = new RealFinancePreview(null, new FinanceService(null), json,
+                    approval.path("instance_code").asText()).preview(approval, rules);
+            assertEquals(0, new java.math.BigDecimal(actual.fields().get("amount").toString())
+                    .compareTo(java.math.BigDecimal.ONE));
+            assertEquals(1, actual.lines().size());
+        }
+    }
+    @Test
     void mapsMeetingControlsByIdAndUsesFinanceTotalValidation() throws Exception {
         var rule = json.readTree("""
                 {"MEETING":{"type":"MEETING_TRAINING","currency":"CNY","fields":{"amount":"total"},

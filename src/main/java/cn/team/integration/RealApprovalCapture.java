@@ -3,6 +3,7 @@ package cn.team.integration;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -14,7 +15,14 @@ class RealApprovalCapture {
     private final EnterpriseApiClient api;
     private final JdbcTemplate db;
 
-    RealApprovalCapture(EnterpriseApiClient api,JdbcTemplate db){this.api=api;this.db=db;}
+    private final String purchaseTemplate;
+
+    RealApprovalCapture(EnterpriseApiClient api, JdbcTemplate db,
+                        @Value("${integration.real-test.purchase-template:D5E955E3-2E7A-4202-8963-C352F45AE7F5}") String purchaseTemplate) {
+        this.api = api;
+        this.db = db;
+        this.purchaseTemplate = purchaseTemplate;
+    }
 
     @Scheduled(initialDelay=60000,fixedDelayString="${integration.real-test.approval-capture-interval-ms:120000}")
     void scheduled() {
@@ -75,8 +83,8 @@ class RealApprovalCapture {
     List<Map<String,Object>> records() {
         return db.queryForList("""
             SELECT instance_id,approval_code,business_type,approval_status,updated_at
-            FROM approval_record WHERE approval_code IS NOT NULL AND business_type<>'PROCUREMENT'
+            FROM approval_record WHERE approval_code IS NOT NULL AND approval_code<>?
             ORDER BY updated_at DESC LIMIT 500
-            """);
+            """, purchaseTemplate);
     }
 }
