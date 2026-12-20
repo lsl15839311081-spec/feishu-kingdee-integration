@@ -130,3 +130,7 @@ mvn test
 当前包含 `AssetsServiceTest`、`AssetCardQueryServiceTest`、`BudgetServiceTest`、`BudgetBalanceSyncServiceTest` 和 `AssetsIntegrationTest`，共 25 个测试。覆盖旧样例兼容、飞书中文表单字段与多行明细、中文申请类型别名（含“转移”）、转移/处置条件字段、资产编码/名称唯一匹配与歧义拒绝、资产可见范围筛选、非法字段、预算通过/不足/未找到/币种不一致、部门+费用项目维度、Mock 预算数据和预算同步，以及把 `assetsService::mapDocument` 传给 `ApprovalSync.receive` 后的建单与重复推送查回。
 
 尚未实现：真实金蝶资产卡片/预算查询适配器、真实金蝶资产单据接口及 FormId、真实飞书写入和定时同步、项目预算工作单元管理。这些需要公共读取契约和甲方字段资料后继续。
+
+## A 集成联调补充（2026-12-20）
+
+已通过飞书审批后台及实际定义 API 核对固定资产模板 definitionCode 为 E111E742-A4C4-43AB-907D-75857CE6A925，并在测试飞书应用订阅；虚拟机飞书长连接已建立。真实控件及选项元数据见 [asset-template-fields.json](../examples/asset-template-fields.json)，其中数量为 input 字符串控件、明细为 fieldList、型号为关联多维表格的 radioV2、部门及责任人为对象/人员控件。模板定义可直接用于下一步编写控件 ID 解析。历史实例查询返回零条，创建测试实例的部门映射失败（需实际 open_department_id），所以还没有真实实例 form 或实际回调样例。所有原始详情仅存测试虚拟机。

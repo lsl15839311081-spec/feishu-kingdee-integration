@@ -3,6 +3,11 @@ package cn.team.integration;
 import cn.team.integration.Models.Approval;
 import cn.team.integration.business.assets.BudgetCheckResult;
 import cn.team.integration.business.assets.BudgetService;
+import cn.team.integration.business.assets.AssetCard;
+import cn.team.integration.business.assets.AssetCardQuery;
+import cn.team.integration.business.assets.AssetCardQueryService;
+import cn.team.integration.business.assets.BudgetBalanceSyncService;
+import cn.team.integration.business.assets.BudgetSyncResult;
 import java.util.List;
 import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -18,9 +23,14 @@ class MockDashboardApi {
     private final JdbcTemplate db;
     private final BudgetService budget;
 
-    MockDashboardApi(JdbcTemplate db, BudgetService budget) {
+    private final AssetCardQueryService cards;
+    private final BudgetBalanceSyncService budgetSync;
+
+    MockDashboardApi(JdbcTemplate db, BudgetService budget, AssetCardQueryService cards, BudgetBalanceSyncService budgetSync) {
         this.db = db;
         this.budget = budget;
+        this.cards = cards;
+        this.budgetSync = budgetSync;
     }
 
     record Task(String instanceId, String businessType, String approvalStatus, String status,
@@ -84,6 +94,15 @@ class MockDashboardApi {
         return budget.check(approval);
     }
 
+    record AssetQuery(String requesterDepartmentCode, String keyword) {}
+    @PostMapping("/assets/query")
+    Map<String,Object> queryAssets(@RequestBody AssetQuery query) {
+        List<AssetCard> result=cards.findVisible(new AssetCardQuery(null,query.keyword(),null,null,null),query.requesterDepartmentCode());
+        return Map.of("mock",true,"cards",result);
+    }
+
+    @PostMapping("/budget/sync")
+    BudgetSyncResult syncBudget() { return budgetSync.sync(); }
     @ExceptionHandler(IllegalArgumentException.class)
     ResponseEntity<Map<String,String>> invalid(IllegalArgumentException error) {
         return ResponseEntity.badRequest().body(Map.of("code", "INVALID_INPUT",

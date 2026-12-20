@@ -5,7 +5,8 @@ const scenarios = [
   {id:"payment", label:"B · 支付申请", owner:"B · 财务", type:"PAYMENT", note:"验证支付申请、收款方及明细。invoiceNumbers 可加入测试发票号码。", fields:{amount:800,currency:"CNY",supplierCode:"SUP001",invoiceNumbers:[],details:[{expenseItem:"DEMO_SERVICE",paymentReason:"演示付款",amount:800}]}},
   {id:"invoice", label:"B · 发票查重", owner:"B · 财务", type:"INVOICE", note:"查询模拟票号是否已被其他审批登记。可先在支付申请使用同一票号，再用新编号检查。",fields:{invoiceNumbers:["01234567890123456789"]}},
   {id:"procurement", label:"C · 采购申请", owner:"C · 采购与库存", type:"PROCUREMENT", note:"验证两行采购、单价计算和重复推送。MAT001、MAT002 为模拟物料。", fields:{expectedDeliveryDate:"2026-12-20",items:[{materialCode:"MAT001",quantity:3},{materialCode:"MAT002",quantity:2}]}},
-  {id:"inventory", label:"C · 库存业务（待接入）", owner:"C · 采购与库存", type:"INVENTORY", note:"检查公共事件分发；库存业务代码尚未接入，预期等待模块。",fields:{materialCode:"MAT001",quantity:3,direction:"IN"}},
+  {id:"inventory-in", label:"C · 入库", owner:"C · 采购与库存", type:"INVENTORY", note:"模拟入库增加可用库存。",fields:{organizationCode:"TEST_ORG",warehouseCode:"MAIN",direction:"IN",items:[{materialCode:"MAT001",quantity:3}]}},
+  {id:"inventory-out", label:"C · 出库", owner:"C · 采购与库存", type:"INVENTORY", note:"模拟出库扣减可用库存，库存不足整单回滚。",fields:{organizationCode:"TEST_ORG",warehouseCode:"MAIN",direction:"OUT",items:[{materialCode:"MAT001",quantity:3}]}},
   {id:"asset", label:"D · 固定资产领用", owner:"D · 资产与预算", type:"ASSET", note:"检查资产领用、明细映射及模拟固定资产单据。",fields:{actionType:"REQUISITION",assetName:"Laptop",quantity:1,organizationCode:"ORG001"}},
   {id:"asset-change", label:"D · 固定资产转移", owner:"D · 资产与预算", type:"ASSET", note:"检查转入部门、新责任人和存放地点等条件字段。",fields:{actionType:"CHANGE",assetCode:"ASSET001",changeReason:"部门调整",transferInDepartment:"DEPT002",newResponsiblePerson:"USER002",storageLocation:"仓库A"}},
   {id:"asset-disposal", label:"D · 固定资产处置", owner:"D · 资产与预算", type:"ASSET", note:"校验处置字段并生成模拟单据。",fields:{actionType:"DISPOSAL",assetCode:"ASSET001",storageLocation:"仓库A"}},
@@ -181,3 +182,11 @@ $("replay").addEventListener("click",()=>{if(lastRequest)execute(lastRequest);})
 document.querySelectorAll(".tab").forEach(tab=>tab.addEventListener("click",()=>selectTab(tab.dataset.target)));
 $("test-form").addEventListener("submit",event=>{event.preventDefault();try{execute(buildRequest());}catch(error){resetOutput();selectTab("response-pane");setBadge($("result-badge"),"FAILED");$("result-message").textContent=error.message;}});
 loadScenario();refresh();
+$("mock-assets").onclick=async()=>{
+ try{const data=await request("/mock/dashboard/assets/query",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requesterDepartmentCode:$("mock-department").value,keyword:""})});$("mock-assets-result").textContent=JSON.stringify(data,null,2);}
+ catch(e){$("mock-assets-result").textContent=e.message;}
+};
+$("mock-budget-sync").onclick=async()=>{
+ try{const data=await request("/mock/dashboard/budget/sync",{method:"POST"});$("mock-assets-result").textContent=JSON.stringify(data,null,2);}
+ catch(e){$("mock-assets-result").textContent=e.message;}
+};

@@ -139,3 +139,24 @@ mysql -u integration -p integration_mock < src/main/resources/schema-base.sql
 - 第二张采购单由已通过的飞书审批自动生成并回查成功，使用专门配置的测试物料及单位；第一张联调单状态读取为已审核，第二张为暂存。
 - 测试多维表格首次写入 7 条采购记录，重复同步无新增记录。状态、单号、关联审批和物料明细均由金蝶目录同步。
 - Maven 19 项测试通过，前端 JavaScript 语法检查通过，Ubuntu 测试服务与 Nginx 页面已经部署并验证。
+
+## A 联调集成（2026-12-20）
+
+BCD 最新提交已合并至集成测试分支，B 财务校验、C 出入库事务及 D 资产卡片/预算余额 Mock 服务均已接入。合并时保留财务与资产分发、采购字段解析以及库存重放保护。完整 H2 Java 测试 44 项通过；三套 HTTP 验收脚本（verify_sync、verify_feishu_procurement、verify_inventory）通过。
+
+### 真实接口公共服务
+
+- EnterpriseApiClient 提供真实飞书审批详情、金蝶统一鉴权、查询及幂等保存调用。B/C/D 可通过该组件接入经实际账套验证的表单 API。保存前必须按业务来源编号查单，回查匹配后再登记关系。
+- 采购的真实建单及回查继续沿用现有实现。其他模块先由 RealApprovalCapture 保存真实详情和状态，待对应模块适配实际字段及金蝶 API 后接入真实建单。Mock 业务分发维持独立。
+- examples/approval-templates.example.json 是测试模板配置样例，复制至服务器凭证目录 approval-templates.json。采购和固定资产已验证模板编号及订阅。
+- scripts/feishu_approval_receiver.py 依赖 lark-oapi，使用飞书长连接接收已配置模板的事件；查询审批详情后在私有目录 approval-events 保存事件和解析得到的 form。Java 定时任务根据实例 ID 再次查询飞书原始详情并保存 approval_record。轮询作为补偿。
+- 固定资产模板已获取完整真实定义，脱敏控件 ID、控件类型及固定选项见 examples/asset-template-fields.json。该模板尚无历史实例，测试创建时部门控件要求实际 open_department_id，当前应用通讯录权限不足。审批中心的网页入口打开桌面客户端。待成功发起测试审批后可获取真实实例及回调。禁止将原始业务明细、凭证或人员信息提交 GitHub。
+- 当前网页登录的审批管理员列表中仅可见采购、固定资产两套测试模板；财务、库存模板尚未获得。跨模板审批列表 API 返回缺少 approval:approval.list:readonly，通讯录 API 返回缺少通讯录读取权限。
+
+### 真实公共基础资料
+
+金蝶物料 batchQuery 已验证，按组织物料编码同步基本单位及有效状态到 integration_material_catalog。默认每 10 分钟同步；测试多维表格配置 material-bitable.json，字段为物料标识、组织编码、物料编码、物料名称、基本单位、状态。首次同步实际账套 2 条物料，重复同步更新 0 条。当前飞书审批控件与该新物料表的正式关联仍待配置。人员、部门映射需要应用通讯录读取权限并核对两端真实编码。
+
+### 部署和验收
+
+最新版仍部署于测试虚拟机，交付页 /delivery.html 增加真实物料目录和跨模块审批记录入口，模拟联调台增加入库与出库场景。飞书长连接由 feishu-approval-receiver.service 运行，凭证与原始数据仅存测试虚拟机私有目录。预算真实数据等甲方需求初稿及月底数据。财务、库存、固定资产真实建单和最终验收待真实样例、实际目标表单及字段映射完成后开展。

@@ -97,3 +97,18 @@ async function configureMapping(id){
   el("approval-result").textContent="请选择测试账套已有单据中的物料及单位。";
  }catch{el("approval-result").textContent="无法加载审批或可用物料";}
 }
+async function commonLoad(){
+ try{
+  const [m,a]=await Promise.all([fetch("/api/delivery/common/materials"),fetch("/api/delivery/common/approvals")]);
+  if(!m.ok||!a.ok)throw Error("查询失败");
+  const materials=await m.json(),approvals=await a.json();
+  el("material-records").replaceChildren();el("common-records").replaceChildren();
+  for(const x of materials){const row=document.createElement("tr");td(row,x.organization_code);td(row,x.material_code);td(row,x.material_name);td(row,x.unit_code);td(row,x.active?"有效":"停用");el("material-records").append(row);}
+  for(const x of approvals){const row=document.createElement("tr");td(row,x.instance_id);td(row,({ASSET:"固定资产",EXPENSE:"报销",PAYMENT:"支付",INVENTORY:"出入库",BUDGET:"预算"})[x.business_type]||x.business_type);td(row,x.approval_status);td(row,x.approval_code);td(row,x.updated_at);el("common-records").append(row);}
+  if(!approvals.length){const row=document.createElement("tr");td(row,"暂无已获取的真实审批实例").colSpan=5;el("common-records").append(row);}
+  el("material-result").textContent="已读取 "+materials.length+" 条真实物料";
+ }catch{el("material-result").textContent="公共资料读取失败";}
+}
+el("material-refresh").onclick=async()=>{el("material-refresh").disabled=true;try{const r=await fetch("/api/delivery/common/materials/refresh",{method:"POST"});if(!r.ok)throw Error();await commonLoad();}catch{el("material-result").textContent="物料同步失败";}finally{el("material-refresh").disabled=false;}};
+el("common-refresh").onclick=async()=>{el("common-refresh").disabled=true;try{const r=await fetch("/api/delivery/common/approvals/refresh",{method:"POST"});if(!r.ok)throw Error();const out=await r.json();el("common-result").textContent=out.map(x=>x.business+"："+(x.success?x.count+" 条":"失败")).join("；");await commonLoad();}catch{el("common-result").textContent="审批同步失败";}finally{el("common-refresh").disabled=false;}};
+commonLoad();setInterval(commonLoad,60000);

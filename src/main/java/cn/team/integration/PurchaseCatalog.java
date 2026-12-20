@@ -17,9 +17,9 @@ class PurchaseCatalog {
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final TransactionTemplate transaction;
-    private final DeliveryApi api;
+    private final EnterpriseApiClient api;
 
-    PurchaseCatalog(JdbcTemplate db, ObjectMapper json, TransactionTemplate transaction, DeliveryApi api) {
+    PurchaseCatalog(JdbcTemplate db, ObjectMapper json, TransactionTemplate transaction, EnterpriseApiClient api) {
         this.db = db;
         this.json = json;
         this.transaction = transaction;
@@ -117,7 +117,7 @@ class PurchaseCatalog {
         return db.queryForList("""
             SELECT l.operation,l.outcome,l.error_message,l.duration_ms,l.created_at
             FROM sync_log l JOIN sync_task t ON t.id=l.task_id
-            WHERE t.task_type IN ('PURCHASE_CATALOG','REAL_PURCHASE_TEST','REAL_PURCHASE_APPROVAL')
+            WHERE t.task_type IN ('PURCHASE_CATALOG','REAL_PURCHASE_TEST','REAL_PURCHASE_APPROVAL','MATERIAL_CATALOG','APPROVAL_CAPTURE')
             ORDER BY l.id DESC LIMIT 50
             """);
     }

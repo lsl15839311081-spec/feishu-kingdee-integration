@@ -15,13 +15,13 @@ import org.springframework.stereotype.Service;
 @Service
 @ConditionalOnProperty(name="integration.real-test.enabled", havingValue="true")
 class PurchaseApprovalPoll {
-    private final DeliveryApi api;
+    private final EnterpriseApiClient api;
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final FeishuProcurementAdapter adapter;
     private final String template;
 
-    PurchaseApprovalPoll(DeliveryApi api,JdbcTemplate db,ObjectMapper json,FeishuProcurementAdapter adapter,
+    PurchaseApprovalPoll(EnterpriseApiClient api,JdbcTemplate db,ObjectMapper json,FeishuProcurementAdapter adapter,
             @Value("${integration.real-test.purchase-template:D5E955E3-2E7A-4202-8963-C352F45AE7F5}") String template) {
         this.api=api;this.db=db;this.json=json;this.adapter=adapter;this.template=template;
     }
@@ -41,6 +41,7 @@ class PurchaseApprovalPoll {
             JsonNode rules=api.purchaseRules();
             int days=Math.max(1,Math.min(rules.path("lookbackDays").asInt(30),90));
             Set<String> ids=new LinkedHashSet<>(api.recentApprovalIds(token,template,now-days*86400000L,now));
+            ids.addAll(api.capturedApprovalIds(template));
             ids.addAll(db.queryForList("SELECT instance_id FROM approval_record WHERE business_type='PROCUREMENT' AND approval_code=?",String.class,template));
             for(String id:ids) { process(token,id,rules); count++; }
             return Map.of("success",true,"count",count);
@@ -142,6 +143,9 @@ class PurchaseApprovalPoll {
             if(!codes.contains(code)) codes.add(code);
         }
         Set<Map<String,String>> options=new LinkedHashSet<>();
+        db.query("SELECT organization_code,material_code,material_name,unit_code FROM integration_material_catalog WHERE active=TRUE AND unit_code<>''",
+            rs -> { options.add(Map.of("organization",rs.getString(1),"code",rs.getString(2),
+                "name",rs.getString(3),"unit",rs.getString(4))); });
         for(String data:db.queryForList("SELECT raw_payload FROM kingdee_purchase_snapshot",String.class)) {
             JsonNode row=json.readTree(data);
             String org=row.path("org_number").asText();

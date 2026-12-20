@@ -145,3 +145,12 @@ CREATE TABLE IF NOT EXISTS purchase_approval_mapping (
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_purchase_mapping_approval FOREIGN KEY (instance_id) REFERENCES approval_record(instance_id)
 );
+CREATE TABLE IF NOT EXISTS integration_material_catalog (
+    organization_code VARCHAR(128) NOT NULL,
+    material_code VARCHAR(128) NOT NULL,
+    material_name VARCHAR(255),
+    unit_code VARCHAR(128),
+    active BOOLEAN NOT NULL,
+    synced_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (organization_code, material_code)
+);

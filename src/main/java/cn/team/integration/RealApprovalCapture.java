@@ -1,0 +1,82 @@
+package cn.team.integration;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.*;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+
+/** Captures actual approval instances by explicitly configured template. */
+@Service
+@ConditionalOnProperty(name="integration.real-test.enabled",havingValue="true")
+class RealApprovalCapture {
+    private final EnterpriseApiClient api;
+    private final JdbcTemplate db;
+
+    RealApprovalCapture(EnterpriseApiClient api,JdbcTemplate db){this.api=api;this.db=db;}
+
+    @Scheduled(initialDelay=60000,fixedDelayString="${integration.real-test.approval-capture-interval-ms:120000}")
+    void scheduled() {
+        try { refresh(); }
+        catch(Exception ex) { /* Status is available per template. */ }
+    }
+
+    synchronized List<Map<String,Object>> refresh() throws Exception {
+        JsonNode config=api.config("approval-templates.json");
+        String token=api.feishuToken();
+        List<Map<String,Object>> results=new ArrayList<>();
+        for(JsonNode template:config.path("templates")) {
+            String code=template.path("code").asText(),business=template.path("business").asText();
+            if(!code.matches("[A-Za-z0-9_-]+"))throw new IllegalArgumentException("Invalid template code");
+            Models.Business.valueOf(business);
+            String key="FEISHU:TEMPLATE:"+code;
+            db.update("""
+                INSERT INTO sync_task(task_key,task_type,source_system,target_system,status,retry_count)
+                VALUES(?,'APPROVAL_CAPTURE','FEISHU','PLATFORM','RUNNING',1)
+                ON DUPLICATE KEY UPDATE status='RUNNING',retry_count=retry_count+1,updated_at=CURRENT_TIMESTAMP
+                """,key);
+            long task=db.queryForObject("SELECT id FROM sync_task WHERE task_key=?",Long.class,key);
+            int attempt=db.queryForObject("SELECT retry_count FROM sync_task WHERE id=?",Integer.class,task);
+            try {
+                long now=System.currentTimeMillis();
+                int days=Math.max(1,Math.min(config.path("lookbackDays").asInt(30),90));
+                Set<String> ids=new LinkedHashSet<>(api.recentApprovalIds(token,code,now-days*86400000L,now));
+                ids.addAll(api.capturedApprovalIds(code));
+                ids.addAll(db.queryForList("SELECT instance_id FROM approval_record WHERE approval_code=?",String.class,code));
+                int count=0;
+                for(String id:ids) {
+                    JsonNode approval=api.feishuApproval(token,id);
+                    if(!code.equals(approval.path("approval_code").asText())||!id.equals(approval.path("instance_code").asText()))continue;
+                    String applicant=approval.path("user_id").asText(approval.path("open_id").asText());
+                    db.update("""
+                        INSERT INTO approval_record(instance_id,approval_code,business_type,applicant_id,approval_status,raw_payload)
+                        VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE approval_status=VALUES(approval_status),raw_payload=VALUES(raw_payload),
+                        updated_at=CURRENT_TIMESTAMP
+                        """,id,code,business,applicant,approval.path("status").asText(),approval.toString());
+                    count++;
+                }
+                finish(task,attempt,"VERIFIED",null);
+                results.add(Map.of("template",code,"business",business,"count",count,"success",true));
+            } catch(Exception ex) {
+                finish(task,attempt,"FAILED",ex.getClass().getSimpleName());
+                results.add(Map.of("template",code,"business",business,"success",false));
+            }
+        }
+        return results;
+    }
+
+    private void finish(long task,int attempt,String state,String error) {
+        db.update("UPDATE sync_task SET status=?,last_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",state,error,task);
+        db.update("INSERT INTO sync_log(task_id,attempt_no,operation,outcome,error_message) VALUES(?,?,?,?,?)",
+            task,attempt,"FEISHU_APPROVAL_CAPTURE",state,error);
+    }
+
+    List<Map<String,Object>> records() {
+        return db.queryForList("""
+            SELECT instance_id,approval_code,business_type,approval_status,updated_at
+            FROM approval_record WHERE approval_code IS NOT NULL AND business_type<>'PROCUREMENT'
+            ORDER BY updated_at DESC LIMIT 500
+            """);
+    }
+}
