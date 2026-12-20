@@ -1,6 +1,11 @@
 package cn.team.integration;
 
+import cn.team.integration.business.finance.FinanceInvoiceOcr;
 import cn.team.integration.business.finance.FinanceService;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashSet;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
@@ -22,6 +27,8 @@ class RealFinancePreview implements ApplicationRunner {
     private final FinanceService finance;
     private final ObjectMapper json;
     private final String instanceId;
+    @Value("${integration.real-test.finance-ocr-executable:}")
+    private String ocrExecutable;
 
     RealFinancePreview(EnterpriseApiClient api, FinanceService finance, ObjectMapper json,
                        @Value("${integration.real-test.finance-instance:}") String instanceId) {
@@ -50,8 +57,28 @@ class RealFinancePreview implements ApplicationRunner {
             if (links.isEmpty()) {
                 throw new IllegalArgumentException("No attachments found in configured invoice controls");
             }
+            var invoiceNumbers = new HashSet<String>();
             for (var link : links) {
-                FinanceApprovalAttachments.verifyDownload(link);
+                if (ocrExecutable.isBlank()) {
+                    FinanceApprovalAttachments.download(link, OutputStream.nullOutputStream());
+                    continue;
+                }
+                Path image = Files.createTempFile("finance-invoice-", ".img");
+                try {
+                    try (var output = Files.newOutputStream(image)) {
+                        FinanceApprovalAttachments.download(link, output);
+                    }
+                    String number = FinanceInvoiceOcr.recognizeImage(image, Path.of(ocrExecutable));
+                    if (!invoiceNumbers.add(number)) {
+                        throw new IllegalArgumentException("Duplicate invoice number in this approval");
+                    }
+                } finally {
+                    Files.deleteIfExists(image);
+                }
+            }
+            if (!ocrExecutable.isBlank()) {
+                LoggerFactory.getLogger(RealFinancePreview.class).info(
+                        "Finance invoice recognition passed: files={}", invoiceNumbers.size());
             }
             LoggerFactory.getLogger(RealFinancePreview.class).info(
                     "Finance invoice attachment download passed: files={}", links.size());

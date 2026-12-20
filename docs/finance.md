@@ -98,4 +98,8 @@
 
 在对应模板规则内配置 `invoiceAttachmentControlIds`，填需要读取的飞书发票附件或图片控件 ID。另配置 `invoiceAttachmentHosts`，填测试样单实际返回且由 A 核对的下载域名，使用小写完整主机名。两项均为字符串数组，例如 `["widget_invoice"]` 和 `["files.example"]`。只有配置附件控件后才会发起下载。
 
-校验使用当次审批详情返回的临时 HTTPS 地址，检查下载结果并记录文件数量。下载不带应用令牌，不跟随跳转，不保存文件或记录签名链接。HTTP 错误会报告状态码。附件和图片控件结构见[飞书审批实例详情文档](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/approval-v4/instance/get)。OCR 服务接入和识别权限待项目接口确认。
+校验使用当次审批详情返回的临时 HTTPS 地址，检查下载结果并记录文件数量。下载不带应用令牌，不跟随跳转，不保存文件或记录签名链接。HTTP 错误会报告状态码。附件和图片控件结构见[飞书审批实例详情文档](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/approval-v4/instance/get)。图片识别可用下面的本地工具完成，下载权限仍需用真实审批验证。
+
+### 在测试机上识别发票图片
+
+在测试机安装 Tesseract 和简体中文、英文识别数据。保留附件控件配置，再加启动参数 `--integration.real-test.finance-ocr-executable=/usr/bin/tesseract`。第一轮使用 PNG 或 JPG。程序识别图片中的票号，同一笔审批内两个文件识别出相同票号时提示重复。读不清或发现多个可能的票号时提示人工确认。识别用的临时文件在处理结束后删除，日志只记录文件数量。扫描版 PDF 和真实历史发票台账尚未接入。
