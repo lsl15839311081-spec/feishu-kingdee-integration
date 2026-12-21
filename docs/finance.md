@@ -94,6 +94,10 @@
 
 金蝶目标 FormId、子类型、暂存与查单契约、人员和费用项目编码，以及附件下载与 OCR 权限仍需实测确认。
 
+### 离线查看飞书审批样例
+
+收到脱敏飞书审批 JSON 后，可运行 `python scripts/preview_finance_approval.py --approval-json "审批样例.json"`，在本地核对控件 ID、控件类型和明细行数。支持审批详情本身，也支持带 `data` 的飞书接口响应。这个模式无需飞书账号、应用密钥或金蝶连接，输出省略审批实例编号和控件填写内容。
+
 ### 发票附件下载校验
 
 在对应模板规则内配置 `invoiceAttachmentControlIds`，填需要读取的飞书发票附件或图片控件 ID。另配置 `invoiceAttachmentHosts`，填测试样单实际返回且由 A 核对的下载域名，使用小写完整主机名。两项均为字符串数组，例如 `["widget_invoice"]` 和 `["files.example"]`。只有配置附件控件后才会发起下载。
