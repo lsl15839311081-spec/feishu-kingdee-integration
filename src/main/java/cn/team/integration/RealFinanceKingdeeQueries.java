@@ -59,9 +59,18 @@ final class RealFinanceKingdeeQueries {
             }
             parent.set(field, entry.getValue());
         }
-        JsonNode rows = api.queryKingdee(path, body).at(pointer(contract, "rowsPointer"));
+        JsonNode response = api.queryKingdee(path, body);
+        JsonNode rows = response.at(pointer(contract, "rowsPointer"));
         if (!rows.isArray()) {
             throw new IllegalStateException("Kingdee finance query did not return a row array");
+        }
+        if (contract.has("lastPagePointer") || contract.has("totalCountPointer")) {
+            JsonNode lastPage = response.at(pointer(contract, "lastPagePointer"));
+            JsonNode totalCount = response.at(pointer(contract, "totalCountPointer"));
+            if (!lastPage.isBoolean() || !lastPage.booleanValue() || !totalCount.isIntegralNumber()
+                    || !totalCount.canConvertToLong() || totalCount.longValue() != rows.size()) {
+                throw new IllegalStateException("Kingdee finance result is incomplete");
+            }
         }
         return rows;
     }
