@@ -164,3 +164,22 @@ mvn test
 - 新增尝试完成后重新查询 `ryhk`，`totalCount=0`，尚未创建资产卡片。当前金蝶网页登录账号不可用，测试 API 授权仍有效。需从该账套确定有效的取得方式、使用状态、计量单位、使用部门、资产政策与财务分录等必填资料，再提交创建并回查验证。
 
 后续验收以 `ryhk` 中实际可查询、具有唯一资产编码且满足转移/处置业务状态要求的卡片为准。本文只记录脱敏接口和测试结果。
+### 测试卡片已建卡并审核（后续真实回查）
+
+用户在金蝶测试账套完成专用资产卡片的保存、审核。测试机通过真实金蝶 API 精确回查：卡片编号及资产编码 `ryhk.tes0DZSB_000007`，资产名称 `飞书金蝶联调测试资产`，数量 1，资产类别电子设备，使用部门运营管理中心，存放地点办公室，在库资产 `true`，资产原值及净值 1.00，会计政策为中国准则会计政策，预计使用期间 36 个月。
+
+| 请求 | HTTP / 业务结果 | 数据 |
+| --- | --- | --- |
+| `POST /kapi/v2/fa/fa_asset_card/getList`，`data.org_number=ryhk` | 200 / 0 | `totalCount=0` |
+| 同接口，`data.org_number=ryhk.test` | 200 / 0 | `totalCount=7`，精确命中测试卡片 1 张 |
+| `POST /kapi/v2/fa/fa_asset_card/query`，传 `pageNo`、`pageSize` 及 `data.id`、`data.org_number=ryhk.test` | 200 / 0 | 详情 1 条，`billstatus=C`（已审核），`bizstatus=READY` |
+
+目前应使用实际组织编码 `ryhk.test` 进行后续联调。详情回查发现卡片 `remark` 为空，卡片联调用途在本节明确记录，未修改已审核卡片。
+
+创建接口参数实测补充：`assetunit_number` 为货主组织编码，`org_number` 为资产组织编码，均传 `ryhk.test` 后进入下一步会计政策校验。`finentry` 为财务分录数组，接口必填 `fin_finaccountdate`、`fin_policy_number`、`fin_preusingamount`，只传会计政策名称会返回 `603`（会计政策不存在）。已通过详情确认财务分录字段 `fin_policy_name`、`fin_originalval`、`fin_networth`、`fin_preusingamount`；新增所需会计政策编码仍待获取。用户已通过界面建卡，本轮不再重复创建。
+
+使用实际组织编码复验后续接口：
+
+- `POST /kapi/v2/fa/fa_change_dept/getList` 仍返回 `DubboServiceLookup`、`Duplicate key org.number`；`/query` 返回 `603`（缺少资产变更单自身的 `id`）。清理申请单的候选查询路径仍返回 404 / `2530`，需正式 API 配置。
+- 飞书使用真实卡片编码提交两类测试审批均返回 `1390001`（部门控件值无法映射）。通讯录部门详情接口返回 HTTP 403 / `40004`（`no dept authority error`）；用户详情虽返回成功，但无部门 ID 字段。需补部门可见范围及人员部门读取权限。两笔审批均未创建成功。
+- 卡片本身已通过回查，作为后续转移及处置的有效资产匹配样本。真实资产变更、清理单据及飞书审批流程验收仍待接口修复和授权。
