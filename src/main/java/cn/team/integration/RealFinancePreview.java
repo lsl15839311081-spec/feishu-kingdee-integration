@@ -151,6 +151,17 @@ class RealFinancePreview implements ApplicationRunner {
             queries.findCode(config.path("payees"), name)
                     .orElseThrow(() -> new IllegalStateException("Test payee not found in Kingdee"));
         }
+        if (config.has("invoiceHistory")) {
+            if (!(document.fields().get("invoiceNumbers") instanceof List<?> numbers) || numbers.isEmpty()) {
+                throw new IllegalStateException("Invoice history verification requires invoice numbers");
+            }
+            for (Object value : numbers) {
+                if (!(value instanceof String number)) {
+                    throw new IllegalStateException("Expected a normalized invoice number");
+                }
+                queries.checkInvoiceHistory(config.path("invoiceHistory"), document.instanceId(), number);
+            }
+        }
         if (config.has("documents")) {
             var amount = new java.math.BigDecimal(document.fields().get("amount").toString());
             var existing = new RealFinanceKingdeeDocuments(api, json)

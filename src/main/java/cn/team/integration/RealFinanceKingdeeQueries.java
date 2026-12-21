@@ -40,6 +40,23 @@ final class RealFinanceKingdeeQueries {
         return Optional.ofNullable(match);
     }
 
+    void checkInvoiceHistory(JsonNode contract, String instanceId, String invoiceNumber) throws Exception {
+        if (!invoiceNumber.matches("[0-9]{8}|[0-9]{20}")) {
+            throw new IllegalArgumentException("Expected an 8- or 20-digit invoice number");
+        }
+        String numberPointer = pointer(contract, "invoiceNumberPointer");
+        String sourcePointer = contract.has("sourcePointer") ? pointer(contract, "sourcePointer") : null;
+        JsonNode rows = query(contract, Map.of("invoiceNumber", json.getNodeFactory().textNode(invoiceNumber)));
+        for (JsonNode row : rows) {
+            if (!invoiceNumber.equals(row.at(numberPointer).asText())) {
+                throw new IllegalStateException("Kingdee invoice result does not match the requested number");
+            }
+            if (sourcePointer == null || !instanceId.equals(row.at(sourcePointer).asText())) {
+                throw new IllegalStateException("Invoice already exists in Kingdee history");
+            }
+        }
+    }
+
     JsonNode query(JsonNode contract, Map<String, JsonNode> values) throws Exception {
         String path = contract.path("path").asText();
         if (!path.matches("/v2/[A-Za-z0-9_/-]+") || !(contract.path("request") instanceof ObjectNode request)

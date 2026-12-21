@@ -10,6 +10,26 @@ import static org.mockito.Mockito.when;
 
 class RealFinanceKingdeeQueriesTest {
     @Test
+    void checksHistoryByExactInvoiceNumberAndOnlyAllowsTheSameApproval() throws Exception {
+        var json = new ObjectMapper();
+        var api = mock(EnterpriseApiClient.class);
+        var queries = new RealFinanceKingdeeQueries(api, json);
+        var contract = json.readTree("""
+                {"path":"/v2/test/invoices/query","request":{"data":{"number":""}},
+                 "inputFields":{"invoiceNumber":"/data/number"},"rowsPointer":"/data/rows",
+                 "invoiceNumberPointer":"/number","sourcePointer":"/source","completeExactQuery":true}
+                """);
+        var request = json.readTree("{\"data\":{\"number\":\"00123456\"}}");
+        var history = json.readTree("""
+                {"data":{"rows":[{"number":"00123456","source":"TEST-APPROVAL"}]}}
+                """);
+        when(api.queryKingdee("/v2/test/invoices/query", request)).thenReturn(history);
+        queries.checkInvoiceHistory(contract, "TEST-APPROVAL", "00123456");
+        assertThrows(IllegalStateException.class,
+                () -> queries.checkInvoiceHistory(contract, "OTHER-APPROVAL", "00123456"));
+    }
+
+    @Test
     void bindsNestedFilterAndRejectsAmbiguousExactMatches() throws Exception {
         var json = new ObjectMapper();
         var api = mock(EnterpriseApiClient.class);

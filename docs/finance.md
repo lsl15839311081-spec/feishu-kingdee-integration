@@ -110,7 +110,7 @@
 
 ### 金蝶只读查询联调
 
-模板规则可以配置 `kingdeeReadback`。其中 `expenseItems` 使用审批明细的费用类型或项目名称查编码，`payees` 使用其同级的 `testPayeeName` 查询测试收款方，`documents` 按飞书实例 ID 查是否已有单据并校验状态。各查询独立启用。
+模板规则可以配置 `kingdeeReadback`。其中 `expenseItems` 使用审批明细的费用类型或项目名称查编码，`payees` 使用其同级的 `testPayeeName` 查询测试收款方，`documents` 查是否已有对应飞书审批的单据并校验状态。各查询独立启用。已确认历史发票查询契约后，可配置 `invoiceHistory`，把 `inputFields.invoiceNumber` 指向查询请求中的票号字段，把 `invoiceNumberPointer` 指向返回的票号。若可返回原飞书审批编号，可配置 `sourcePointer` 允许同一审批重跑。该查询需要已识别或已确认的票号，只读查重。
 
 交付页在已通过的费用报销记录旁提供「核对金额」。它只读取飞书审批和金蝶测试账套，并要求金蝶返回的来源编号与该审批一致。查询契约可直接按来源编号过滤，也可配置 `inputFields.billNumber`，按飞书实例 UUID 转成的固定 27 位单号过滤。后者的暂存契约通过 `headerFields.billNumber` 写入 `/data/0/billno`，通过 `headerFields.source` 写入 `/data/0/trdbizno`。查询需返回 `billno`、`trdbizno`、`billstatus` 和 `reimburseamount`，并校验结果总数。用金蝶内置测试面板已验证同格式的一元草稿可保存，回查返回唯一记录、原始来源编号和暂存状态。
 
