@@ -11,7 +11,7 @@ function renderMapping(record){
 }
 async function load(){
  try{const r=await fetch("/api/delivery/purchases",{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);const records=await r.json();el("connection").textContent="在线";el("count").textContent=records.length;el("verified").textContent=records.filter(x=>x.status==="VERIFIED").length;el("records").replaceChildren();
- for(const x of records){const row=document.createElement("tr");const first=td(row,"");const button=document.createElement("button");button.className="record-link";button.textContent=x.serialNo||"未取得编号";button.title=x.instanceId;button.onclick=()=>{renderMapping(x);el("mapping").closest("details").open=true;el("mapping").scrollIntoView({block:"nearest"});};first.append(button);td(row,x.documentNo);td(row,x.status==="VERIFIED"?"建单回查成功":x.status);td(row,x.organization);td(row,x.updatedAt);el("records").append(row);}
+ for(const x of records){const row=document.createElement("tr");const first=td(row,"");const button=document.createElement("button");button.className="record-link";button.textContent=x.serialNo||"未取得编号";button.onclick=()=>{renderMapping(x);el("mapping").closest("details").open=true;el("mapping").scrollIntoView({block:"nearest"});};first.append(button);td(row,x.documentNo);td(row,x.status==="VERIFIED"?"建单回查成功":x.status);td(row,x.organization);td(row,x.updatedAt);el("records").append(row);}
  if(records.length)renderMapping(records[0]);
  else {const row=document.createElement("tr");const cell=td(row,"暂无真实联调任务");cell.colSpan=5;el("records").append(row);}
  }catch(e){el("connection").textContent="异常";el("records").textContent="无法读取真实联调记录";}
@@ -64,9 +64,9 @@ async function loadApprovals(){
 }
 function renderPurchaseApprovals(){
  const search=el("approval-search").value.trim();
- const rows=purchaseApprovals.filter(x=>!search||String(x.serial_no||"").includes(search)||x.instance_id.includes(search));el("approval-records").replaceChildren();
+ const rows=purchaseApprovals.filter(x=>!search||String(x.serial_no||"").includes(search));el("approval-records").replaceChildren();
   const labels={VERIFIED:"已建单",WAITING_APPROVAL:"等待审批",NEEDS_MAPPING:"待配置映射",FAILED:"失败"};
-  for(const x of rows){const row=document.createElement("tr");const first=td(row,"");const detail=document.createElement("button");detail.className="record-link";detail.textContent=x.serial_no||"未取得编号";detail.title=x.instance_id;detail.onclick=()=>openApproval({...x,approval_code:"D5E955E3-2E7A-4202-8963-C352F45AE7F5"});first.append(detail);td(row,approvalState(x.approval_status));
+  for(const x of rows){const row=document.createElement("tr");const first=td(row,"");const detail=document.createElement("button");detail.className="record-link";detail.textContent=x.serial_no||"未取得编号";detail.onclick=()=>openApproval({...x,approval_code:"D5E955E3-2E7A-4202-8963-C352F45AE7F5"});first.append(detail);td(row,approvalState(x.approval_status));
    td(row,x.document_no?"已关联":labels[x.status]||x.status);td(row,x.document_no);td(row,x.last_error);const action=td(row,"");if(!x.document_no&&(x.status==="NEEDS_MAPPING"||x.status==="FAILED")){const b=document.createElement("button");b.className="record-link";b.textContent="配置测试映射";b.onclick=()=>configureMapping(x.instance_id,x.serial_no);action.append(b);}el("approval-records").append(row);}
   if(!rows.length){const row=document.createElement("tr");td(row,"没有符合条件的审批").colSpan=6;el("approval-records").append(row);}
 }
@@ -117,7 +117,6 @@ const templateNames = {
  "A03BA632-F22F-4788-A211-C75BCF8133CB": "会议 / 培训报销",
  "908D8523-32F6-46CC-B43F-186E7733FFE6": "差旅报销",
  "FE4B99C5-D682-4197-B689-3B3089E81F91": "支付申请",
- "D4746BE8-AB88-48E2-8F8D-220E9748510F": "新版采购申请",
  "E111E742-A4C4-43AB-907D-75857CE6A925": "固定资产申请"
 };
 const approvalState = code => ({APPROVED:"已通过",PENDING:"审批中",REJECTED:"已驳回",CANCELED:"已撤销",DELETED:"已删除"}[code] || code || "未知");
@@ -132,10 +131,9 @@ function switchModule(module) {
  document.querySelectorAll("[data-view]").forEach(section => section.hidden = section.dataset.view !== module);
  el("module-title").textContent = modules[module][0];
  el("module-note").textContent = modules[module][1];
- el("common-title").textContent = module === "PROCUREMENT" ? "新版采购审批" : "审批记录";
+ el("common-panel").hidden = module === "PROCUREMENT";
  el("common-result").textContent = "";
  renderCommonApprovals();
- renderDemo();
 }
 document.querySelectorAll("[data-module]").forEach(button => button.onclick = () => switchModule(button.dataset.module));
 function renderCommonApprovals() {
@@ -143,7 +141,7 @@ function renderCommonApprovals() {
  const body = el("common-records"); body.replaceChildren();
  for (const x of rows) {
   const row = document.createElement("tr"), cell = td(row, ""), button = document.createElement("button");
-  button.className = "record-link"; button.textContent = x.serial_no || "未取得编号"; button.title = x.instance_id;
+  button.className = "record-link"; button.textContent = x.serial_no || "未取得编号";
   button.onclick = () => openApproval(x);
   cell.append(button);
   td(row, templateNames[x.approval_code]);
@@ -172,45 +170,6 @@ function detailFields(fields, container) {
    const value = document.createElement("span"); value.textContent = field.value ?? "—"; item.append(value);
   }
   container.append(item);
- }
-}
-const simulatedApprovals = {
- PROCUREMENT: ["purchase-second", "新版采购申请"],
- EXPENSE: ["expense-travel", "差旅报销"],
- PAYMENT: ["payment", "支付申请"]
-};
-function renderDemo() {
- const sample = simulatedApprovals[activeModule];
- el("demo-panel").hidden = !sample;
- el("demo-records").replaceChildren();
- if (!sample) return;
- const button = document.createElement("button");
- button.className = "secondary";
- button.textContent = sample[1] + " · 查看模拟明细";
- button.onclick = () => openDemo(sample);
- el("demo-records").append(button);
-}
-function demoFields(form) {
- return form.map(field => {
-  if (field.type === "fieldList") return {name:field.name, rows:field.value.map(demoFields)};
-  return {name:field.name, value:Array.isArray(field.value) ? field.value.join("、") : String(field.value ?? "—")};
- });
-}
-async function openDemo(sample) {
- const request = ++detailRequest;
- el("dialog-title").textContent = sample[1] + "（模拟）";
- el("dialog-status").textContent = "模拟演示数据";
- el("dialog-fields").textContent = "正在读取模拟表单…";
- el("approval-dialog").showModal();
- try {
-  const response = await fetch("/simulated-approval-samples/" + sample[0] + ".json");
-  if (!response.ok) throw Error();
-  const fixture = await response.json();
-  if (request !== detailRequest) return;
-  el("dialog-fields").replaceChildren();
-  detailFields(demoFields(fixture.details.form), el("dialog-fields"));
- } catch {
-  if (request === detailRequest) el("dialog-fields").textContent = "模拟样例读取失败";
  }
 }
 let detailRequest = 0;

@@ -24,10 +24,6 @@
     {
       "business": "PAYMENT",
       "code": "FE4B99C5-D682-4197-B689-3B3089E81F91"
-    },
-    {
-      "business": "PROCUREMENT",
-      "code": "D4746BE8-AB88-48E2-8F8D-220E9748510F"
     }
   ]
 }

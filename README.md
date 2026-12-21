@@ -106,7 +106,7 @@ mysql -u integration -p integration_mock < src/main/resources/schema-base.sql
 甲方已提供产品版本、测试账号和字段参考。首轮验证一条真实飞书审批通知能否到达中间服务并在金蝶测试环境查回单号，同时验证一条金蝶测试物料能否经多维表格更新到飞书审批选项。各模块再依据测试结果确认字段映射、单据状态和异常规则。项目按源码交付，Linux 作为优先部署环境。
 ## 真实采购联调与交付初版
 
-- 交付首页位于 /delivery.html，模拟联调页仍位于 /。
+- 交付首页位于 /delivery.html，根路径直接进入交付页面。
 - 真实采购记录使用 sync_task 的 REAL_PURCHASE_TEST 类型与 document_relation 关联。
 - 真实查询端点通过本地测试凭证访问飞书和金蝶，仅查询已登记的真实测试记录。金蝶接口使用采购申请单 getList 验证单号、内部 ID 和明细。
 - 开启真实查询需配置 integration.real-test.enabled、credentials、feishu-app-id、client-id、username、account-id、kingdee。credentials 指向服务器上仅服务账号可读取的目录，目录内保存 feishu-app-secret、kingdee-test-secret、kingdee-test-identity。正式交付时需配置对应环境参数、登录和数据权限。
@@ -168,3 +168,7 @@ BCD 最新提交已合并至集成测试分支，B 财务校验、C 出入库事
 - 管理页面按采购、报销、支付、固定资产、物料与库存、预算分类，提供审批明细弹窗，并单独标注模拟审批。
 - 差旅、支付、新采购的模拟审批见 [模拟数据及真实联调记录](examples/simulated-approval-samples/README.md)，按真实控件定义构造、使用 MOCK 标识，仅供演练；两端人员部门模拟映射由 examples/mock-organization-mapping.sql 预置，真实调用禁用。
 - 财务真实建单仍缺少测试账套内对应新增及查询 API；固定资产卡片真实查询成功但测试组织暂无卡片，资产变更查询文档存在重复字段问题。具体核查记录见上述说明。对真实已审批的综合报销、会议培训及资产领用，公共审批服务提供只读映射预览，便于后续联调。
+
+
+## 真实业务界面（2026-12-21）
+采购统一使用原版模板 D5E955E3-2E7A-4202-8963-C352F45AE7F5，停用第二套采购模板的接收配置与网页展示。业务编号使用飞书 serial_number；内部实例 UUID 仅用于接口关联。管理平台移除模拟联调台与模拟业务样例，开发测试夹具仅用于本地自动化测试。当前采购映射规则按审批实例配置，经验证的组织、物料和计量单位才能进入金蝶建单流程。

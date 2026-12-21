@@ -43,6 +43,7 @@ class RealApprovalCapture {
             String code=template.path("code").asText(),business=template.path("business").asText();
             if(!code.matches("[A-Za-z0-9_-]+"))throw new IllegalArgumentException("Invalid template code");
             Models.Business.valueOf(business);
+            if ("PROCUREMENT".equals(business) && !purchaseTemplate.equals(code)) continue;
             String key="FEISHU:TEMPLATE:"+code;
             db.update("""
                 INSERT INTO sync_task(task_key,task_type,source_system,target_system,status,retry_count)
@@ -88,8 +89,8 @@ class RealApprovalCapture {
     Map<String, Object> detail(String instanceId) throws Exception {
         var rows = db.queryForList("""
             SELECT raw_payload, business_type FROM approval_record
-            WHERE instance_id=? AND approval_code IS NOT NULL
-            """, instanceId);
+            WHERE instance_id=? AND approval_code IS NOT NULL AND (business_type<>'PROCUREMENT' OR approval_code=?)
+            """, instanceId, purchaseTemplate);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         JsonNode data = json.readTree(rows.getFirst().get("raw_payload").toString());
         JsonNode form = data.path("form");
@@ -122,7 +123,7 @@ class RealApprovalCapture {
     List<Map<String,Object>> records() {
         return db.queryForList("""
             SELECT instance_id,JSON_UNQUOTE(JSON_EXTRACT(raw_payload,'$.serial_number')) serial_no,approval_code,business_type,approval_status,updated_at
-            FROM approval_record WHERE approval_code IS NOT NULL AND approval_code<>?
+            FROM approval_record WHERE approval_code IS NOT NULL AND business_type<>'PROCUREMENT' AND approval_code<>?
             ORDER BY serial_no DESC,created_at DESC LIMIT 500
             """, purchaseTemplate);
     }
