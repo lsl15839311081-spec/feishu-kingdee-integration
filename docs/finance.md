@@ -108,7 +108,7 @@
 
 模板规则可以配置 `kingdeeReadback`。其中 `expenseItems` 使用审批明细的费用类型或项目名称查编码，`payees` 使用其同级的 `testPayeeName` 查询测试收款方，`documents` 按飞书实例 ID 查是否已有单据并校验状态。各查询独立启用。
 
-每项查询配置 `path`、`request`、`inputFields` 和 `rowsPointer`。`inputFields.name` 或 `inputFields.source` 用 JSON Pointer 指向请求中已有的对应字段，例如 `/data/name`。基础资料还需要 `namePointer` 和 `codePointer`，单据需要 `sourcePointer` 和 `statusPointer`。指针是相对于结果或单行的 JSON Pointer。仅在测试确认查询按指定条件精确过滤且返回完整结果时设置 `completeExactQuery=true`。未核实的路径和字段应继续留空，测试收款方名称由测试账套提供。当前入口只查询。
+每项查询配置 `path`、`request`、`inputFields` 和 `rowsPointer`。`inputFields.name` 或 `inputFields.source` 用 JSON Pointer 指向请求中已有的对应字段，例如 `/data/name`。基础资料还需要 `namePointer` 和 `codePointer`，单据需要 `sourcePointer`、`numberPointer`、`statusPointer` 和 `amountPointer`。指针是相对于结果或单行的 JSON Pointer。仅在测试确认查询按指定条件精确过滤且返回完整结果时设置 `completeExactQuery=true`。未核实的路径和字段应继续留空，测试收款方名称由测试账套提供。当前入口只查询。
 
 ### 综合报销首笔测试的字段核对
 
@@ -129,3 +129,5 @@
 ### 会议／培训费用项目
 
 真实查询契约确认后，可在会议／培训模板的 `kingdeeReadback.expenseItems` 加 `"sourceNameToCode": {"其它": "REPLACE_WITH_VERIFIED_EXPENSE_CODE"}`，并添加 `inputFields.code` 指向金蝶查询请求的编码字段。程序会按编码回查，确认唯一匹配后才把 `expenseItemCode` 写进准备好的明细，并保留原费用名称。配置了映射时，未列出的费用名称会停止处理。金蝶查询仍需在测试环境验证。
+
+金蝶单据查询现在会校验来源审批、单号、状态和金额。暂存流程已实现并用模拟金蝶响应测试，仍未启用实际写入。接入实际写入前，要在测试账套确认目标单据、完整保存字段、来源编号的唯一性，以及保存接口只做暂存。已存在且核对通过的单据直接复用。保存超时后先回查，查不到时返回「未确认」。同一次处理只发起一次保存。

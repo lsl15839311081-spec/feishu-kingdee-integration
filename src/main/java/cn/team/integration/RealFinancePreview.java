@@ -118,22 +118,11 @@ class RealFinancePreview implements ApplicationRunner {
                     .orElseThrow(() -> new IllegalStateException("Test payee not found in Kingdee"));
         }
         if (config.has("documents")) {
-            var rows = queries.query(config.path("documents"),
-                    Map.of("source", json.getNodeFactory().textNode(document.instanceId())));
-            if (rows.size() > 1) {
-                throw new IllegalStateException("Multiple Kingdee documents match this approval");
-            }
-            if (!rows.isEmpty()) {
-                var contract = config.path("documents");
-                var row = rows.get(0);
-                String source = row.at(contract.path("sourcePointer").asText()).asText();
-                String status = row.at(contract.path("statusPointer").asText()).asText();
-                if (!document.instanceId().equals(source) || status.isBlank()) {
-                    throw new IllegalStateException("Kingdee document source or status could not be verified");
-                }
-            }
+            var amount = new java.math.BigDecimal(document.fields().get("amount").toString());
+            var existing = new RealFinanceKingdeeDocuments(api, json)
+                    .find(document.instanceId(), amount, config.path("documents"));
             LoggerFactory.getLogger(RealFinancePreview.class).info(
-                    "Finance Kingdee document lookup passed: matchingRows={}", rows.size());
+                    "Finance Kingdee document lookup passed: found={}", existing.isPresent());
         }
         return document;
     }
