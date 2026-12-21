@@ -1,0 +1,239 @@
+{
+  "simulation": true,
+  "source": "SIMULATED_FROM_REAL_TEMPLATE",
+  "event": {
+    "definition_code": "D4746BE8-AB88-48E2-8F8D-220E9748510F",
+    "approval_code": "D4746BE8-AB88-48E2-8F8D-220E9748510F",
+    "instance_code": "MOCK-PURCHASE-SECOND",
+    "event": "approve",
+    "type": "approval"
+  },
+  "details": {
+    "approval_name": "金蝶测试-采购申请",
+    "approval_code": "D4746BE8-AB88-48E2-8F8D-220E9748510F",
+    "instance_code": "MOCK-PURCHASE-SECOND",
+    "status": "APPROVED",
+    "user_id": "MOCK-FS-USER-001",
+    "department_id": "MOCK-FS-DEPT-001",
+    "form": [
+      {
+        "id": "widget17922882138500001",
+        "name": "采购归口",
+        "type": "radioV2",
+        "value": "运营管理中心",
+        "ext": null,
+        "option": {
+          "key": "MOCK-widget17922882138500001",
+          "text": "运营管理中心"
+        }
+      },
+      {
+        "id": "widget17923765338180001",
+        "name": "采购项目名称",
+        "type": "input",
+        "value": "模拟采购项目",
+        "ext": null
+      },
+      {
+        "id": "widget16510608596030001",
+        "name": "项目实施必要性说明",
+        "type": "textarea",
+        "value": "接口演练",
+        "ext": null
+      },
+      {
+        "id": "widget17923766805550001",
+        "name": "预估价格",
+        "type": "amount",
+        "value": 10,
+        "ext": {
+          "currency": "CNY",
+          "currencyRange": [
+            "CNY"
+          ]
+        }
+      },
+      {
+        "id": "widget17923766912240001",
+        "name": "采购周期",
+        "type": "input",
+        "value": "1天",
+        "ext": null
+      },
+      {
+        "id": "widget17923770759770001",
+        "name": "采购方式",
+        "type": "radioV2",
+        "value": "直接采购",
+        "ext": null,
+        "option": {
+          "key": "MOCK-widget17923770759770001",
+          "text": "直接采购"
+        }
+      },
+      {
+        "id": "widget17923770970890001",
+        "name": "采购方式选择理由",
+        "type": "input",
+        "value": "模拟测试",
+        "ext": null
+      },
+      {
+        "id": "widget17923771187020001",
+        "name": "是否涉及仓库",
+        "type": "radioV2",
+        "value": "是",
+        "ext": null,
+        "option": {
+          "key": "mven241a-r8k7wwkoab-0",
+          "text": "是"
+        }
+      },
+      {
+        "id": "widget16510608918180001",
+        "name": "期望交付时间",
+        "type": "date",
+        "value": "2026-12-21T00:00:00+08:00",
+        "ext": null
+      },
+      {
+        "id": "widget16510609006710001",
+        "name": "费用明细",
+        "type": "fieldList",
+        "value": [
+          [
+            {
+              "id": "widget17923890007680001",
+              "name": "费用项目",
+              "type": "radioV2",
+              "value": "模拟办公用品",
+              "ext": null,
+              "option": {
+                "key": "MOCK-widget17923890007680001",
+                "text": "模拟办公用品"
+              }
+            },
+            {
+              "id": "widget17923823789520001",
+              "name": "物料编码",
+              "type": "input",
+              "value": "MOCK-MAT-001",
+              "ext": null
+            },
+            {
+              "id": "widget16510609105290001",
+              "name": "名称",
+              "type": "input",
+              "value": "测试物料",
+              "ext": null
+            },
+            {
+              "id": "widget16510609161480001",
+              "name": "规格",
+              "type": "input",
+              "value": "模拟规格",
+              "ext": null
+            },
+            {
+              "id": "widget16510609215120001",
+              "name": "数量",
+              "type": "number",
+              "value": 2,
+              "ext": null
+            },
+            {
+              "id": "widget16510609358260001",
+              "name": "金额",
+              "type": "amount",
+              "value": 10,
+              "ext": {
+                "currency": "CNY",
+                "currencyRange": [
+                  "CNY"
+                ]
+              }
+            }
+          ]
+        ],
+        "ext": null
+      },
+      {
+        "id": "widget17923772541490001",
+        "name": "物资是否不足",
+        "type": "radioV2",
+        "value": "是",
+        "ext": null,
+        "option": {
+          "key": "mven50jp-ldqpqmnkeyg-0",
+          "text": "是"
+        }
+      },
+      {
+        "id": "widget17923772768600001",
+        "name": "是否存在重复采购",
+        "type": "radioV2",
+        "value": "否",
+        "ext": null,
+        "option": {
+          "key": "mven5i2l-gac74g73fqf-0",
+          "text": "否"
+        }
+      },
+      {
+        "id": "widget17923773176440001",
+        "name": "原物品是否具备维修价值",
+        "type": "radioV2",
+        "value": "否",
+        "ext": null,
+        "option": {
+          "key": "mven6djg-yjkeqgxzli-0",
+          "text": "否"
+        }
+      },
+      {
+        "id": "widget17923774104860001",
+        "name": "是否预算内",
+        "type": "radioV2",
+        "value": "是",
+        "ext": null,
+        "option": {
+          "key": "mven8d6e-d5hyyjbrvii-0",
+          "text": "是"
+        }
+      },
+      {
+        "id": "widget17923774192980001",
+        "name": "超预算是否已审批",
+        "type": "radioV2",
+        "value": "未超预算",
+        "ext": null,
+        "option": {
+          "key": "mx4d68bk-dul84gwtz75-1",
+          "text": "未超预算"
+        }
+      },
+      {
+        "id": "widget17923832549550001",
+        "name": "是否需要相关人员审批",
+        "type": "radioV2",
+        "value": "否",
+        "ext": null,
+        "option": {
+          "key": "mveqpmss-jwdd4msmo2s-0",
+          "text": "否"
+        }
+      },
+      {
+        "id": "widget17933475809670001",
+        "name": "是否为他人代提交",
+        "type": "radioV2",
+        "value": "否",
+        "ext": null,
+        "option": {
+          "key": "mvuouhif-j5ibxlyha-0",
+          "text": "否"
+        }
+      }
+    ]
+  }
+}

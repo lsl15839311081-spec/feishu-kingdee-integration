@@ -1,0 +1,149 @@
+{
+  "source": "Feishu approval definition API",
+  "approval_code": "A03BA632-F22F-4788-A211-C75BCF8133CB",
+  "approval_name": "金蝶测试 费用报销-会议/培训",
+  "form": [
+    {
+      "id": "widget17920738064510001",
+      "name": "流水号",
+      "type": "serialNumber",
+      "required": false
+    },
+    {
+      "id": "widget17920525941500001",
+      "name": "关联审批",
+      "type": "connect",
+      "required": false
+    },
+    {
+      "id": "widget16510509704570001",
+      "name": "报销事由",
+      "type": "textarea",
+      "required": true
+    },
+    {
+      "id": "widget17921291960930001",
+      "name": "是否需要相关领导审批",
+      "type": "radioV2",
+      "required": true,
+      "options": [
+        {
+          "value": "mvajg9q6-zn3a9hduby-0",
+          "text": "是"
+        },
+        {
+          "value": "mvajg9q6-ruoy0s1aqc-0",
+          "text": "否"
+        }
+      ]
+    },
+    {
+      "id": "widget16510510447300001",
+      "name": "附件",
+      "type": "attachmentV2",
+      "required": false
+    },
+    {
+      "id": "widget16510509950440001",
+      "name": "费用明细",
+      "type": "fieldList",
+      "required": true,
+      "children": [
+        {
+          "id": "widget17918947102380001",
+          "name": "费用类型",
+          "type": "radioV2",
+          "required": true,
+          "options": [
+            {
+              "value": "mv6nufa7-gf5czf0yh4q-0",
+              "text": "住宿费"
+            },
+            {
+              "value": "mv6nufa7-04b6rqo141yf-0",
+              "text": "伙食费"
+            },
+            {
+              "value": "mv6nufa7-4hr6wkk2hpo-0",
+              "text": "场地租赁费"
+            },
+            {
+              "value": "mv6nufam-23pql74v8jb-1",
+              "text": "资料杂费费"
+            },
+            {
+              "value": "mv6nufam-0i1dmby1op7d-3",
+              "text": "专家评审费"
+            },
+            {
+              "value": "mv6nufam-jph8evesws-5",
+              "text": "专家往返交通费"
+            },
+            {
+              "value": "mv6nufam-lnb8anrhrw-7",
+              "text": "其它"
+            }
+          ]
+        },
+        {
+          "id": "widget17918949390420001",
+          "name": "说明 2",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "widget17918949418120001",
+          "name": "说明 3",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "widget17918949435820001",
+          "name": "说明 4",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "widget17918948409950001",
+          "name": "金额",
+          "type": "amount",
+          "required": true
+        },
+        {
+          "id": "widget17918948561980001",
+          "name": "备注",
+          "type": "input",
+          "required": false
+        },
+        {
+          "id": "widget17918948501480001",
+          "name": "附件",
+          "type": "attachmentV2",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "widget17918950918870001",
+      "name": "总金额",
+      "type": "formula",
+      "required": true
+    },
+    {
+      "id": "widget17933473633920001",
+      "name": "是否为他人代提交",
+      "type": "radioV2",
+      "required": true,
+      "options": [
+        {
+          "value": "mvuoptmo-dg2418nexqg-0",
+          "text": "是"
+        },
+        {
+          "value": "mvuoptmo-6rlf8t8y4uf-0",
+          "text": "否"
+        }
+      ]
+    }
+  ]
+}

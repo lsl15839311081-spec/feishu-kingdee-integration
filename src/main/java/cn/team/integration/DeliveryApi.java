@@ -27,17 +27,18 @@ class DeliveryApi {
     }
 
     record Purchase(String instanceId,String documentNo,String status,String organization,String documentId,
-                    String mapping,String updatedAt) {}
+                    String mapping,String updatedAt,String serialNo) {}
     @GetMapping("/purchases")
     List<Purchase> purchases() {
         return db.query("""
             SELECT t.instance_id,r.document_no,t.status,r.kingdee_organization_code,r.kingdee_document_id,
-                   t.request_payload,t.updated_at FROM sync_task t
+                   t.request_payload,t.updated_at,JSON_UNQUOTE(JSON_EXTRACT(a.raw_payload,'$.serial_number')) serial_no FROM sync_task t
             JOIN document_relation r ON t.instance_id=r.instance_id
+            LEFT JOIN approval_record a ON a.instance_id=t.instance_id
             WHERE t.task_type IN ('REAL_PURCHASE_TEST','REAL_PURCHASE_APPROVAL') AND r.kingdee_form_id='pm_purapplybill'
             ORDER BY t.id DESC LIMIT 100
             """,(rs,n)->new Purchase(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),
-                rs.getString(5),rs.getString(6),rs.getTimestamp(7).toString()));
+                rs.getString(5),rs.getString(6),rs.getTimestamp(7).toString(),rs.getString(8)));
     }
 
     @GetMapping("/verify/{instanceId}")

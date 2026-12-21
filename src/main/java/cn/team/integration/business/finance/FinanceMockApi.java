@@ -32,7 +32,7 @@ class FinanceMockApi {
 
     @PostMapping("/extract-and-check")
     Map<String, Object> extractAndCheck(@RequestBody InvoiceText input) {
-        String number = invoices.extractNumber(input.text());
+        String number = FinanceInvoices.extractNumber(input.text());
         invoices.checkAvailability(input.instanceId(), List.of(number));
         return Map.of("invoiceNumber", number, "available", true);
     }

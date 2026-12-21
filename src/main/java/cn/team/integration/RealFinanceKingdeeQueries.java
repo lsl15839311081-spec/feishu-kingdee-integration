@@ -1,0 +1,72 @@
+package cn.team.integration;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.Map;
+import java.util.Optional;
+
+/** Executes finance lookups using test-account contracts supplied by the deployment. */
+final class RealFinanceKingdeeQueries {
+    private final EnterpriseApiClient api;
+    private final ObjectMapper json;
+
+    RealFinanceKingdeeQueries(EnterpriseApiClient api, ObjectMapper json) {
+        this.api = api;
+        this.json = json;
+    }
+
+    Optional<String> findCode(JsonNode contract, String name) throws Exception {
+        if (name.isBlank()) {
+            throw new IllegalArgumentException("Finance lookup requires a name");
+        }
+        JsonNode rows = query(contract, Map.of("name", json.getNodeFactory().textNode(name)));
+        String match = null;
+        for (JsonNode row : rows) {
+            if (name.equals(row.at(pointer(contract, "namePointer")).asText())) {
+                if (match != null) {
+                    throw new IllegalStateException("Finance lookup yielded multiple exact matches");
+                }
+                match = row.at(pointer(contract, "codePointer")).asText();
+                if (match.isBlank()) {
+                    throw new IllegalStateException("Finance lookup result has no code");
+                }
+            }
+        }
+        return Optional.ofNullable(match);
+    }
+
+    JsonNode query(JsonNode contract, Map<String, JsonNode> values) throws Exception {
+        String path = contract.path("path").asText();
+        if (!path.matches("/v2/[A-Za-z0-9_/-]+") || !(contract.path("request") instanceof ObjectNode request)
+                || !contract.path("inputFields").isObject()) {
+            throw new IllegalArgumentException("Missing verified Kingdee finance query contract");
+        }
+        ObjectNode body = request.deepCopy();
+        if (!contract.path("completeExactQuery").asBoolean(false)) {
+            throw new IllegalStateException("Kingdee finance query completeness is unverified");
+        }
+        for (var entry : values.entrySet()) {
+            var location = com.fasterxml.jackson.core.JsonPointer.compile(
+                    pointer(contract.path("inputFields"), entry.getKey()));
+            String field = location.last().getMatchingProperty();
+            if (!(body.at(location.head()) instanceof ObjectNode parent) || !parent.has(field)) {
+                throw new IllegalArgumentException("Missing Kingdee finance query field binding");
+            }
+            parent.set(field, entry.getValue());
+        }
+        JsonNode rows = api.queryKingdee(path, body).at(pointer(contract, "rowsPointer"));
+        if (!rows.isArray()) {
+            throw new IllegalStateException("Kingdee finance query did not return a row array");
+        }
+        return rows;
+    }
+
+    private static String pointer(JsonNode contract, String key) {
+        String pointer = contract.path(key).asText();
+        if (!pointer.startsWith("/")) {
+            throw new IllegalArgumentException("Missing Kingdee response pointer: " + key);
+        }
+        return pointer;
+    }
+}

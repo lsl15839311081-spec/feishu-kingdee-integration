@@ -1,0 +1,96 @@
+{
+  "source": "Feishu approval definition API",
+  "approval_code": "FAE9A4CA-15C3-4F93-8A7B-237BDFECE694",
+  "approval_name": "金蝶测试 费用报销-综合类",
+  "form": [
+    {
+      "id": "widget17924805476630001",
+      "name": "关联审批",
+      "type": "connect",
+      "required": false
+    },
+    {
+      "id": "widget16510509704570001",
+      "name": "报销事由",
+      "type": "textarea",
+      "required": true
+    },
+    {
+      "id": "widget17921290440470001",
+      "name": "是否需要相关人员审批",
+      "type": "radioV2",
+      "required": true,
+      "options": [
+        {
+          "value": "mvajd0en-rur5zzm5ta-0",
+          "text": "是"
+        },
+        {
+          "value": "mvajd0en-lgb2ql864ah-0",
+          "text": "否"
+        }
+      ]
+    },
+    {
+      "id": "widget16510509950440001",
+      "name": "费用明细",
+      "type": "fieldList",
+      "required": true,
+      "children": [
+        {
+          "id": "widget17924589181380001",
+          "name": "费用项目",
+          "type": "radioV2",
+          "required": true,
+          "dynamicOptions": true
+        },
+        {
+          "id": "widget17920533060440001",
+          "name": "商业目的/费用产生原因说明",
+          "type": "input",
+          "required": true
+        },
+        {
+          "id": "widget16510510138590001",
+          "name": "日期（年-月-日）",
+          "type": "date",
+          "required": true
+        },
+        {
+          "id": "widget16510510254730001",
+          "name": "金额",
+          "type": "amount",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "widget16510510447300001",
+      "name": "附件",
+      "type": "attachmentV2",
+      "required": false
+    },
+    {
+      "id": "widget17951471127920001",
+      "name": "备注",
+      "type": "input",
+      "required": false
+    },
+    {
+      "id": "widget17933474800820001",
+      "name": "是否为他人代提交",
+      "type": "radioV2",
+      "required": true,
+      "options": [
+        {
+          "value": "mvuosbo2-t396ihs0dg-0",
+          "text": "是"
+        },
+        {
+          "value": "mvuosbo2-leu6tshlutk-0",
+          "text": "否"
+        }
+      ]
+    }
+  ]
+}

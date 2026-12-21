@@ -1,7 +1,29 @@
 {
   "lookbackDays": 90,
   "templates": [
-    {"business":"PROCUREMENT","code":"D5E955E3-2E7A-4202-8963-C352F45AE7F5"},
-    {"business":"ASSET","code":"E111E742-A4C4-43AB-907D-75857CE6A925"}
+    {
+      "business": "PROCUREMENT",
+      "code": "D5E955E3-2E7A-4202-8963-C352F45AE7F5"
+    },
+    {
+      "business": "ASSET",
+      "code": "E111E742-A4C4-43AB-907D-75857CE6A925"
+    },
+    {
+      "business": "EXPENSE",
+      "code": "FAE9A4CA-15C3-4F93-8A7B-237BDFECE694"
+    },
+    {
+      "business": "EXPENSE",
+      "code": "A03BA632-F22F-4788-A211-C75BCF8133CB"
+    },
+    {
+      "business": "EXPENSE",
+      "code": "908D8523-32F6-46CC-B43F-186E7733FFE6"
+    },
+    {
+      "business": "PAYMENT",
+      "code": "FE4B99C5-D682-4197-B689-3B3089E81F91"
+    }
   ]
 }

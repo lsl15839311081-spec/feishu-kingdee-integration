@@ -39,7 +39,7 @@ class FinanceInvoices {
         return List.copyOf(numbers);
     }
 
-    String extractNumber(Object rawText) {
+    static String extractNumber(Object rawText) {
         String text = FinanceService.requiredText(rawText, "invoice text");
         if (text.length() > 32_000) {
             throw new IllegalArgumentException("Invoice text is too long");

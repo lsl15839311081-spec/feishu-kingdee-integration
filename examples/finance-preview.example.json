@@ -1,0 +1,32 @@
+{
+  "A03BA632-F22F-4788-A211-C75BCF8133CB": {
+    "type": "MEETING_TRAINING",
+    "currency": "CNY",
+    "fields": {
+      "amount": "widget17918950918870001",
+      "expenseReason": "widget16510509704570001",
+      "approvalSerialNo": "widget17920738064510001"
+    },
+    "detailControlId": "widget16510509950440001",
+    "lineFields": {
+      "expenseCategory": "widget17918947102380001",
+      "amount": "widget17918948409950001",
+      "remark": "widget17918948561980001"
+    }
+  },
+  "FAE9A4CA-15C3-4F93-8A7B-237BDFECE694": {
+    "type": "GENERAL",
+    "currency": "CNY",
+    "deriveAmountFromLines": true,
+    "fields": {
+      "expenseReason": "widget16510509704570001"
+    },
+    "detailControlId": "widget16510509950440001",
+    "lineFields": {
+      "expenseItem": "widget17924589181380001",
+      "businessPurpose": "widget17920533060440001",
+      "expenseDate": "widget16510510138590001",
+      "amount": "widget16510510254730001"
+    }
+  }
+}

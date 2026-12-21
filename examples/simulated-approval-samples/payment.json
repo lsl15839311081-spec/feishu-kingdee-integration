@@ -1,0 +1,104 @@
+{
+  "simulation": true,
+  "source": "SIMULATED_FROM_REAL_TEMPLATE",
+  "event": {
+    "definition_code": "FE4B99C5-D682-4197-B689-3B3089E81F91",
+    "approval_code": "FE4B99C5-D682-4197-B689-3B3089E81F91",
+    "instance_code": "MOCK-PAYMENT",
+    "event": "approve",
+    "type": "approval"
+  },
+  "details": {
+    "approval_name": "金蝶测试-支付申请",
+    "approval_code": "FE4B99C5-D682-4197-B689-3B3089E81F91",
+    "instance_code": "MOCK-PAYMENT",
+    "status": "APPROVED",
+    "user_id": "MOCK-FS-USER-001",
+    "department_id": "MOCK-FS-DEPT-001",
+    "form": [
+      {
+        "id": "widget17926526645770001",
+        "name": "明细",
+        "type": "fieldList",
+        "value": [
+          [
+            {
+              "id": "widget17924595150330001",
+              "name": "费用项目",
+              "type": "radioV2",
+              "value": "模拟服务费",
+              "ext": null,
+              "option": {
+                "key": "MOCK-widget17924595150330001",
+                "text": "模拟服务费"
+              }
+            },
+            {
+              "id": "widget16510492382000001",
+              "name": "付款事由",
+              "type": "textarea",
+              "value": "联调演练",
+              "ext": null
+            },
+            {
+              "id": "widget16510492513760001",
+              "name": "付款金额",
+              "type": "amount",
+              "value": 1,
+              "ext": {
+                "currency": "CNY",
+                "currencyRange": [
+                  "CNY"
+                ]
+              }
+            }
+          ]
+        ],
+        "ext": null
+      },
+      {
+        "id": "widget16510493228640001",
+        "name": "银行账户",
+        "type": "account",
+        "value": "MOCK-BANK-ACCOUNT-001",
+        "ext": null
+      },
+      {
+        "id": "widget17920542851380001",
+        "name": "付款控制",
+        "type": "radioV2",
+        "value": "货到付款",
+        "ext": null,
+        "option": {
+          "key": "mvadpuxu-0in218k8gqsp-0",
+          "text": "货到付款"
+        }
+      },
+      {
+        "id": "widget16510493109960001",
+        "name": "付款日期",
+        "type": "date",
+        "value": "2026-12-21T00:00:00+08:00",
+        "ext": null
+      },
+      {
+        "id": "widget17942747398020001",
+        "name": "备注",
+        "type": "input",
+        "value": "模拟支付，不发生资金转移",
+        "ext": null
+      },
+      {
+        "id": "widget17921294228160001",
+        "name": "是否需要相关人员审批",
+        "type": "radioV2",
+        "value": "否",
+        "ext": null,
+        "option": {
+          "key": "mvajl4o0-3o8ohwq45u3-0",
+          "text": "否"
+        }
+      }
+    ]
+  }
+}

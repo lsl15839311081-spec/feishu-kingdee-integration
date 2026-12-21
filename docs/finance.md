@@ -85,3 +85,27 @@
 | A | 转交团队已取得的 B 相关脱敏字段和测试结果。请明确真实审批事件分发、字段归一化、附件下载、提交前校验入口和金蝶调用的公共契约。密钥通过部署环境配置。 |
 | A、D | D 的开发分支已经有 `BudgetService.check(BudgetQuery, requestedAmount, currency)`。请确认合入时间、飞书提交前的调用入口，以及报销按哪些维度和金额口径校验。预算占用、撤销释放及接口不可用时的动作需由甲方确认。 |
 | C | 如甲方确认付款申请须关联采购订单或其他采购单，提供关联单据编号的来源与查询约定。 |
+
+## 真实审批只读校验
+
+将 [配置示例](../examples/finance-preview.example.json) 复制到 A 管理的测试凭证目录，命名为 `finance-preview.json`。按真实审批定义填写模板编号和控件 ID。模板类型支持 `MEETING_TRAINING`、`GENERAL`、`TRAVEL`、`PAYMENT`。表头和明细配置以 B 模拟字段名为键，配置项应对应样单中有值的控件。差旅可按财务确认的口径在模板规则中填写 `includedTravelExtras` 数组。
+
+在测试环境原有真实模式启动参数中增加 `--integration.real-test.finance-preview=true` 和 `--integration.real-test.finance-instance=<已通过的审批实例 ID>`，每次启动校验一笔。校验读取飞书详情，按模板控件 ID 提取表头和明细，复用 B 的金额校验。当前支持 `form` 为数组或数组的 JSON 字符串，明细为逐行的控件数组。选项值、收款账户和组织编码的转换需用真实样单逐项确认。通过日志只列业务类型、报销类别和明细条数。校验入口没有金蝶写入或发票台账写入。
+
+金蝶目标 FormId、子类型、暂存与查单契约、人员和费用项目编码，以及附件下载与 OCR 权限仍需实测确认。
+
+### 发票附件下载校验
+
+在对应模板规则内配置 `invoiceAttachmentControlIds`，填需要读取的飞书发票附件或图片控件 ID。另配置 `invoiceAttachmentHosts`，填测试样单实际返回且由 A 核对的下载域名，使用小写完整主机名。两项均为字符串数组，例如 `["widget_invoice"]` 和 `["files.example"]`。只有配置附件控件后才会发起下载。
+
+校验使用当次审批详情返回的临时 HTTPS 地址，检查下载结果并记录文件数量。下载不带应用令牌，不跟随跳转，不保存文件或记录签名链接。HTTP 错误会报告状态码。附件和图片控件结构见[飞书审批实例详情文档](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/approval-v4/instance/get)。图片识别可用下面的本地工具完成，下载权限仍需用真实审批验证。
+
+### 在测试机上识别发票图片
+
+在测试机安装 Tesseract 和简体中文、英文识别数据。保留附件控件配置，再加启动参数 `--integration.real-test.finance-ocr-executable=/usr/bin/tesseract`。第一轮使用 PNG 或 JPG。程序识别图片中的票号，同一笔审批内两个文件识别出相同票号时提示重复。读不清或发现多个可能的票号时提示人工确认。识别用的临时文件在处理结束后删除，日志只记录文件数量。扫描版 PDF 和真实历史发票台账尚未接入。
+
+### 金蝶只读查询联调
+
+模板规则可以配置 `kingdeeReadback`。其中 `expenseItems` 使用审批明细的费用类型或项目名称查编码，`payees` 使用其同级的 `testPayeeName` 查询测试收款方，`documents` 按飞书实例 ID 查是否已有单据并校验状态。各查询独立启用。
+
+每项查询配置 `path`、`request`、`inputFields` 和 `rowsPointer`。`inputFields.name` 或 `inputFields.source` 用 JSON Pointer 指向请求中已有的对应字段，例如 `/data/name`。基础资料还需要 `namePointer` 和 `codePointer`，单据需要 `sourcePointer` 和 `statusPointer`。指针是相对于结果或单行的 JSON Pointer。仅在测试确认查询按指定条件精确过滤且返回完整结果时设置 `completeExactQuery=true`。未核实的路径和字段应继续留空，测试收款方名称由测试账套提供。当前入口只查询。

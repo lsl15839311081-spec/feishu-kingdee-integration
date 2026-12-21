@@ -1,0 +1,207 @@
+{
+  "source": "Feishu approval definition API",
+  "approval_code": "908D8523-32F6-46CC-B43F-186E7733FFE6",
+  "approval_name": "金蝶测试 费用报销-差旅",
+  "form": [
+    {
+      "id": "widget17920722070620001",
+      "name": "流水号",
+      "type": "serialNumber",
+      "required": false
+    },
+    {
+      "id": "widget17918911609280001",
+      "name": "出差申请单",
+      "type": "connect",
+      "required": true
+    },
+    {
+      "id": "widget16510509704570001",
+      "name": "出差缘由",
+      "type": "textarea",
+      "required": true
+    },
+    {
+      "id": "widget17920722760310001",
+      "name": "项目名称",
+      "type": "input",
+      "required": true
+    },
+    {
+      "id": "widget16510509950440001",
+      "name": "费用明细",
+      "type": "fieldList",
+      "required": true,
+      "children": [
+        {
+          "id": "widget17920724019330001",
+          "name": "出发日期",
+          "type": "date",
+          "required": true
+        },
+        {
+          "id": "widget17920742166920001",
+          "name": "出发地址",
+          "type": "address",
+          "required": true
+        },
+        {
+          "id": "widget17920724294260001",
+          "name": "到达日期",
+          "type": "date",
+          "required": true
+        },
+        {
+          "id": "widget17920742228600001",
+          "name": "到达地址",
+          "type": "address",
+          "required": true
+        },
+        {
+          "id": "widget17920724501210001",
+          "name": "人数",
+          "type": "number",
+          "required": true
+        },
+        {
+          "id": "widget17920725357270001",
+          "name": "交通工具",
+          "type": "radioV2",
+          "required": true,
+          "options": [
+            {
+              "value": "mv9lpub4-vba9g2ki0da-0",
+              "text": "飞机"
+            },
+            {
+              "value": "mv9lpub4-jfhlnr6q709-0",
+              "text": "火车/高铁"
+            },
+            {
+              "value": "mv9lpub4-89w5yyser1r-0",
+              "text": "自驾"
+            },
+            {
+              "value": "mv9lqrzd-75ijd9iyn9-1",
+              "text": "汽车"
+            },
+            {
+              "value": "mv9lqrzd-wkgisfs7yt-3",
+              "text": "其它"
+            }
+          ]
+        },
+        {
+          "id": "widget17918915363570001",
+          "name": "交通费",
+          "type": "amount",
+          "required": false
+        },
+        {
+          "id": "widget17920728426040001",
+          "name": "住宿费",
+          "type": "amount",
+          "required": false
+        },
+        {
+          "id": "widget17920728909670001",
+          "name": "其它费用",
+          "type": "amount",
+          "required": false
+        },
+        {
+          "id": "widget17918925499240001",
+          "name": "备注",
+          "type": "input",
+          "required": false
+        },
+        {
+          "id": "widget17918935111700001",
+          "name": "附件",
+          "type": "attachmentV2",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "widget17918917875630001",
+      "name": "伙食补助",
+      "type": "amount",
+      "required": true
+    },
+    {
+      "id": "widget17918920800470001",
+      "name": "说明 1",
+      "type": "text",
+      "required": true
+    },
+    {
+      "id": "widget17918942046240001",
+      "name": "市内交通补助",
+      "type": "amount",
+      "required": true
+    },
+    {
+      "id": "widget17918939718630001",
+      "name": "说明 2",
+      "type": "text",
+      "required": true
+    },
+    {
+      "id": "widget17921350986820001",
+      "name": "其它费用",
+      "type": "amount",
+      "required": false
+    },
+    {
+      "id": "widget17921351602580001",
+      "name": "其它费用说明",
+      "type": "input",
+      "required": false
+    },
+    {
+      "id": "widget17941918775150001",
+      "name": "备注",
+      "type": "input",
+      "required": false
+    },
+    {
+      "id": "widget17918918850330001",
+      "name": "合计总金额",
+      "type": "formula",
+      "required": true
+    },
+    {
+      "id": "widget17921292946710001",
+      "name": "是否需要相关人员审批",
+      "type": "radioV2",
+      "required": true,
+      "options": [
+        {
+          "value": "mvajidsf-49l0oj6y1n1-0",
+          "text": "是"
+        },
+        {
+          "value": "mvajidsf-ebl5329ws1n-0",
+          "text": "否"
+        }
+      ]
+    },
+    {
+      "id": "widget17933471200580001",
+      "name": "是否为他人代提交",
+      "type": "radioV2",
+      "required": true,
+      "options": [
+        {
+          "value": "mvuoklvf-eiohnuazxo-0",
+          "text": "是"
+        },
+        {
+          "value": "mvuoklvf-7y44bos79qd-0",
+          "text": "否"
+        }
+      ]
+    }
+  ]
+}
