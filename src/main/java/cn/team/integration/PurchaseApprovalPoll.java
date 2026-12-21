@@ -9,7 +9,6 @@ import java.util.*;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -20,17 +19,13 @@ class PurchaseApprovalPoll {
     private final ObjectMapper json;
     private final FeishuProcurementAdapter adapter;
     private final String template;
+    private final RealKingdeeDocuments documents;
 
-    PurchaseApprovalPoll(EnterpriseApiClient api,JdbcTemplate db,ObjectMapper json,FeishuProcurementAdapter adapter,
+    PurchaseApprovalPoll(EnterpriseApiClient api,JdbcTemplate db,ObjectMapper json,FeishuProcurementAdapter adapter, RealKingdeeDocuments documents,
             @Value("${integration.real-test.purchase-template:D5E955E3-2E7A-4202-8963-C352F45AE7F5}") String template) {
-        this.api=api;this.db=db;this.json=json;this.adapter=adapter;this.template=template;
+        this.api=api;this.db=db;this.json=json;this.adapter=adapter;this.template=template;this.documents=documents;
     }
 
-    @Scheduled(initialDelayString="45000",fixedDelayString="${integration.real-test.approval-interval-ms:120000}")
-    void scheduled() {
-        try { refresh(); }
-        catch(Exception ignored) { /* Persisted outcome is available in the dashboard. */ }
-    }
 
     synchronized Map<String,Object> refresh() {
         int count=0;
@@ -96,14 +91,10 @@ class PurchaseApprovalPoll {
             String payload=json.writeValueAsString(mapping);
             db.update("UPDATE sync_task SET request_payload=? WHERE id=?",payload,task);
             var headers=api.kingdeeHeaders();
-            JsonNode found=find(headers,no);
-            if(found==null) {
-                JsonNode result=api.createPurchase(headers,no,request);
-                if(!result.path("status").asBoolean()) throw new IllegalStateException("金蝶暂存建单失败");
-                found=find(headers,no);
-            }
-            if(found==null || !org.equals(found.path("org_number").asText()))
-                throw new IllegalStateException("建单回查未匹配");
+            JsonNode found=documents.saveAndReadback("/v2/pm/pm_purapplybill/add",
+                    Map.of("data",List.of(request)),no,()->find(headers,no),
+                    row->org.equals(row.path("org_number").asText())
+                            && no.equals(row.path("billno").asText()) && !row.path("id").asText().isBlank());
             db.update("""
                 INSERT INTO document_relation(instance_id,kingdee_organization_code,kingdee_form_id,document_no,kingdee_document_id,document_status)
                 VALUES(?,?,'pm_purapplybill',?,?,?) ON DUPLICATE KEY UPDATE document_status=VALUES(document_status),updated_at=CURRENT_TIMESTAMP

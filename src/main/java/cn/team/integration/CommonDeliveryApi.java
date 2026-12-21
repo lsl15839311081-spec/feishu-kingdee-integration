@@ -1,10 +1,6 @@
 package cn.team.integration;
 
 import java.util.*;
-import cn.team.integration.business.assets.AssetsService;
-import cn.team.integration.business.assets.FeishuAssetFormAdapter;
-import cn.team.integration.business.finance.FinanceService;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -17,21 +13,16 @@ class CommonDeliveryApi {
     private final RealMasterData master;
     private final RealApprovalCapture capture;
     private final EnterpriseApiClient api;
-    private final FinanceService finance;
-    private final AssetsService assets;
-    private final FeishuAssetFormAdapter assetAdapter;
-    private final ObjectMapper json;
+    private final RealBusinessDispatch dispatch;
+    private final org.springframework.jdbc.core.JdbcTemplate db;
 
     CommonDeliveryApi(RealMasterData master, RealApprovalCapture capture, EnterpriseApiClient api,
-                      FinanceService finance, AssetsService assets, FeishuAssetFormAdapter assetAdapter,
-                      ObjectMapper json) {
+                      RealBusinessDispatch dispatch, org.springframework.jdbc.core.JdbcTemplate db) {
         this.master = master;
         this.capture = capture;
         this.api = api;
-        this.finance = finance;
-        this.assets = assets;
-        this.assetAdapter = assetAdapter;
-        this.json = json;
+        this.dispatch = dispatch;
+        this.db = db;
     }
     @GetMapping("/materials") List<Map<String,Object>> materials(){return master.materials();}
     @PostMapping("/materials/refresh") Map<String,Object> syncMaterials() throws Exception{return master.syncMaterials();}
@@ -42,24 +33,62 @@ class CommonDeliveryApi {
     Map<String, Object> preview(@PathVariable String instanceId) throws Exception {
         var raw = api.readApproval(instanceId);
         String code = raw.path("approval_code").asText();
-        if ("E111E742-A4C4-43AB-907D-75857CE6A925".equals(code)) {
-            var approval = assetAdapter.normalize(raw, null);
-            if (approval.status() != Models.ApprovalStatus.APPROVED
-                    || !cn.team.integration.business.assets.AssetAction.REQUISITION.equals(
-                        cn.team.integration.business.assets.AssetAction.parse(
-                            Objects.toString(approval.fields().get("actionType"), "")))) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "Only approved requisition can be previewed without verified real asset cards");
-            }
-            var document = assets.mapDocument(approval);
-            return Map.of("business", "ASSET", "action", "REQUISITION", "lineCount", document.lines().size(),
-                    "stage", "READ_ONLY_MAPPING_VERIFIED");
+        for (var template : api.config("approval-templates.json").path("templates")) {
+            if (!code.equals(template.path("code").asText())) continue;
+            var business = Models.Business.valueOf(template.path("business").asText());
+            var outcome = dispatch.preview(raw,business);
+            var result = new LinkedHashMap<String,Object>(outcome.result());
+            result.put("stage",outcome.stage());
+            result.put("reason",outcome.reason());
+            return result;
         }
-        var rules = api.config("finance-preview.json");
-        if (!rules.has(code)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No real finance mapping");
-        var document = new RealFinancePreview(api, finance, json, instanceId).preview(raw, rules);
-        return Map.of("business", document.businessType(), "lineCount", document.lines().size(),
-                "amount", document.fields().get("amount"), "stage", "READ_ONLY_MAPPING_VERIFIED");
+        throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No configured approval template");
+    }
+
+    @GetMapping("/module-status")
+    List<Map<String,Object>> moduleStatus() throws Exception {
+        var config=api.config("approval-templates.json");
+        var result=new ArrayList<Map<String,Object>>();
+        for (var business:Models.Business.values()) {
+            var codes=new ArrayList<String>();
+            for(var template:config.path("templates")) {
+                if(business.name().equals(template.path("business").asText())) codes.add(template.path("code").asText());
+            }
+            var summary=new LinkedHashMap<String,Object>();
+            summary.put("business",business.name());
+            summary.put("templateCount",codes.size());
+            int approvals=0, linked=0, waiting=0, failed=0;
+            var tasks=new ArrayList<Map<String,Object>>();
+            for(String code:codes) {
+                approvals+=db.queryForObject("SELECT COUNT(*) FROM approval_record WHERE approval_code=?",Integer.class,code);
+                linked+=db.queryForObject("""
+                    SELECT COUNT(DISTINCT a.instance_id) FROM approval_record a JOIN document_relation r ON a.instance_id=r.instance_id
+                    JOIN sync_task t ON a.instance_id=t.instance_id
+                    WHERE a.approval_code=? AND t.status='VERIFIED' AND t.task_type IN ('REAL_PURCHASE_APPROVAL','REAL_PURCHASE_TEST','REAL_BUSINESS')
+                    """,Integer.class,code);
+                waiting+=db.queryForObject("""
+                    SELECT COUNT(*) FROM sync_task t JOIN approval_record a ON a.instance_id=t.instance_id
+                    WHERE a.approval_code=? AND t.task_type IN ('REAL_PURCHASE_APPROVAL','REAL_BUSINESS')
+                    AND t.status IN ('NEEDS_MAPPING','WAITING_APPROVAL','AWAITING_ERP')
+                    """,Integer.class,code);
+                failed+=db.queryForObject("""
+                    SELECT COUNT(*) FROM sync_task t JOIN approval_record a ON a.instance_id=t.instance_id
+                    WHERE a.approval_code=? AND t.task_type IN ('REAL_PURCHASE_APPROVAL','REAL_BUSINESS') AND t.status='FAILED'
+                    """,Integer.class,code);
+                tasks.addAll(db.queryForList("SELECT status,last_error,updated_at FROM sync_task WHERE task_key=?","FEISHU:TEMPLATE:"+code));
+            }
+            summary.put("approvals",approvals);
+            summary.put("linked",linked);
+            summary.put("waiting",waiting);
+            summary.put("failed",failed);
+            summary.put("captureTasks",tasks);
+            if(business==Models.Business.INVENTORY) {
+                summary.put("materialCount",master.materials().size());
+                summary.put("materialTask",db.queryForList("SELECT status,last_error,updated_at FROM sync_task WHERE task_type='MATERIAL_CATALOG'"));
+            }
+            result.add(summary);
+        }
+        return result;
     }
     @PostMapping("/approvals/refresh") List<Map<String,Object>> capture() throws Exception{return capture.refresh();}
 }

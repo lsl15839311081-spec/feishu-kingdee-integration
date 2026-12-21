@@ -18,14 +18,18 @@ class RealApprovalCapture {
     private final EnterpriseApiClient api;
     private final JdbcTemplate db;
     private final ObjectMapper json;
+    private final RealBusinessDispatch dispatch;
+    private final PurchaseApprovalPoll purchase;
 
     private final String purchaseTemplate;
 
-    RealApprovalCapture(EnterpriseApiClient api, JdbcTemplate db, ObjectMapper json,
+    RealApprovalCapture(EnterpriseApiClient api, JdbcTemplate db, ObjectMapper json, RealBusinessDispatch dispatch, PurchaseApprovalPoll purchase,
                         @Value("${integration.real-test.purchase-template:D5E955E3-2E7A-4202-8963-C352F45AE7F5}") String purchaseTemplate) {
         this.api = api;
         this.db = db;
         this.json = json;
+        this.dispatch = dispatch;
+        this.purchase = purchase;
         this.purchaseTemplate = purchaseTemplate;
     }
 
@@ -53,6 +57,12 @@ class RealApprovalCapture {
             long task=db.queryForObject("SELECT id FROM sync_task WHERE task_key=?",Long.class,key);
             int attempt=db.queryForObject("SELECT retry_count FROM sync_task WHERE id=?",Integer.class,task);
             try {
+                if ("PROCUREMENT".equals(business)) {
+                    var result=purchase.refresh();
+                    finish(task,attempt,"VERIFIED",null);
+                    results.add(Map.of("template",code,"business",business,"count",result.get("count"),"success",true));
+                    continue;
+                }
                 long now=System.currentTimeMillis();
                 int days=Math.max(1,Math.min(config.path("lookbackDays").asInt(30),90));
                 Set<String> ids=new LinkedHashSet<>(api.recentApprovalIds(token,code,now-days*86400000L,now));
@@ -68,6 +78,7 @@ class RealApprovalCapture {
                         VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE approval_status=VALUES(approval_status),raw_payload=VALUES(raw_payload),
                         updated_at=CURRENT_TIMESTAMP
                         """,id,code,business,applicant,approval.path("status").asText(),approval.toString());
+                    dispatch.dispatch(approval, Models.Business.valueOf(business));
                     count++;
                 }
                 finish(task,attempt,"VERIFIED",null);
@@ -122,9 +133,8 @@ class RealApprovalCapture {
     }
     List<Map<String,Object>> records() {
         return db.queryForList("""
-            SELECT instance_id,JSON_UNQUOTE(JSON_EXTRACT(raw_payload,'$.serial_number')) serial_no,approval_code,business_type,approval_status,updated_at
-            FROM approval_record WHERE approval_code IS NOT NULL AND business_type<>'PROCUREMENT' AND approval_code<>?
-            ORDER BY serial_no DESC,created_at DESC LIMIT 500
+            SELECT a.instance_id,JSON_UNQUOTE(JSON_EXTRACT(a.raw_payload,'$.serial_number')) serial_no,a.approval_code,a.business_type,a.approval_status,a.updated_at,t.status sync_status,t.last_error FROM approval_record a LEFT JOIN sync_task t ON t.task_key=CONCAT('REAL_BUSINESS:',a.instance_id) WHERE a.approval_code IS NOT NULL AND a.business_type<>'PROCUREMENT' AND a.approval_code<>?
+            ORDER BY serial_no DESC,a.created_at DESC LIMIT 500
             """, purchaseTemplate);
     }
 }

@@ -120,7 +120,7 @@ const templateNames = {
  "E111E742-A4C4-43AB-907D-75857CE6A925": "固定资产申请"
 };
 const approvalState = code => ({APPROVED:"已通过",PENDING:"审批中",REJECTED:"已驳回",CANCELED:"已撤销",DELETED:"已删除"}[code] || code || "未知");
-let activeModule = "PROCUREMENT", commonApprovals = [];
+let activeModule = "PROCUREMENT", commonApprovals = [], moduleStatuses = [];
 function switchModule(module) {
  activeModule = module;
  document.querySelectorAll("[data-module]").forEach(button => {
@@ -134,6 +134,7 @@ function switchModule(module) {
  el("common-panel").hidden = module === "PROCUREMENT";
  el("common-result").textContent = "";
  renderCommonApprovals();
+ renderModuleStatus();
 }
 document.querySelectorAll("[data-module]").forEach(button => button.onclick = () => switchModule(button.dataset.module));
 function renderCommonApprovals() {
@@ -147,7 +148,7 @@ function renderCommonApprovals() {
   td(row, templateNames[x.approval_code]);
   td(row, "真实飞书");
   td(row, approvalState(x.approval_status));
-  td(row, "已读取 · 待金蝶建单验证");
+  td(row, ({AWAITING_ERP:"待金蝶接口",NEEDS_MAPPING:"待字段映射",WAITING_APPROVAL:"等待审批",FAILED:"验证异常",VERIFIED:"已核对"})[x.sync_status] || "待处理");
   td(row, x.updated_at ? new Date(x.updated_at).toLocaleString("zh-CN") : "—");
   body.append(row);
  }
@@ -191,18 +192,34 @@ async function openApproval(record) {
  }
 }
 el("close-dialog").onclick = () => { ++detailRequest; el("approval-dialog").close(); };
+function renderModuleStatus() {
+ const status = moduleStatuses.find(x => x.business === activeModule);
+ if(!status) return;
+ el("module-approvals").textContent = status.approvals;
+ el("module-linked").textContent = status.linked;
+ el("module-waiting").textContent = status.waiting;
+ el("module-failed").textContent = status.failed;
+ const tasks = [...status.captureTasks, ...(status.materialTask || [])];
+ const failed = tasks.some(x=>x.status==="FAILED");
+ const running = tasks.some(x=>x.status==="RUNNING");
+ el("module-health").textContent = failed ? "存在接口异常" : running ? "正在读取数据" :
+   tasks.length ? "最近一次数据读取正常" : status.templateCount ? "等待首次同步" : "暂无真实业务模板";
+ if(activeModule==="INVENTORY") el("module-health").textContent += " · 已同步物料 "+(status.materialCount||0)+" 条";
+ const time=tasks.map(x=>x.updated_at).filter(Boolean).sort().at(-1);
+ el("module-last-update").textContent=time?"最近任务更新 "+new Date(time).toLocaleString("zh-CN"):"尚无运行记录";
+}
 async function commonLoad() {
  try {
-  const [m,a] = await Promise.all([fetch("/api/delivery/common/materials"),fetch("/api/delivery/common/approvals")]);
-  if (!m.ok || !a.ok) throw Error("查询失败");
-  const materials = await m.json(); commonApprovals = await a.json();
+  const [m,a,s] = await Promise.all([fetch("/api/delivery/common/materials"),fetch("/api/delivery/common/approvals"),fetch("/api/delivery/common/module-status")]);
+  if (!m.ok || !a.ok || !s.ok) throw Error("查询失败");
+  const materials = await m.json(); commonApprovals = await a.json(); moduleStatuses = await s.json(); renderModuleStatus();
   el("material-records").replaceChildren();
   for(const x of materials){const row=document.createElement("tr");td(row,x.organization_code);td(row,x.material_code);td(row,x.material_name);td(row,x.unit_code);td(row,x.active?"有效":"停用");el("material-records").append(row);}
   renderCommonApprovals();
   el("material-result").textContent = "已读取 " + materials.length + " 条真实物料";
  } catch {
   el("material-result").textContent = "公共资料读取失败";
-  el("common-result").textContent = "审批记录读取失败";
+  el("common-result").textContent = "审批记录读取失败"; el("module-health").textContent="运行状态读取失败";
  }
 }
 el("material-refresh").onclick=async()=>{el("material-refresh").disabled=true;try{const r=await fetch("/api/delivery/common/materials/refresh",{method:"POST"});if(!r.ok)throw Error();await commonLoad();}catch{el("material-result").textContent="物料同步失败";}finally{el("material-refresh").disabled=false;}};
