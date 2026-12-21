@@ -109,3 +109,23 @@
 模板规则可以配置 `kingdeeReadback`。其中 `expenseItems` 使用审批明细的费用类型或项目名称查编码，`payees` 使用其同级的 `testPayeeName` 查询测试收款方，`documents` 按飞书实例 ID 查是否已有单据并校验状态。各查询独立启用。
 
 每项查询配置 `path`、`request`、`inputFields` 和 `rowsPointer`。`inputFields.name` 或 `inputFields.source` 用 JSON Pointer 指向请求中已有的对应字段，例如 `/data/name`。基础资料还需要 `namePointer` 和 `codePointer`，单据需要 `sourcePointer` 和 `statusPointer`。指针是相对于结果或单行的 JSON Pointer。仅在测试确认查询按指定条件精确过滤且返回完整结果时设置 `completeExactQuery=true`。未核实的路径和字段应继续留空，测试收款方名称由测试账套提供。当前入口只查询。
+
+### 综合报销首笔测试的字段核对
+
+下面记录综合报销在飞书和金蝶页面可见的字段，以及 B 内部使用的字段名。金蝶保存接口里的字段名仍需用测试账套的接口说明和结果确认。
+
+| 飞书页面 | B 内部字段 | 金蝶费用报销单页面 |
+| --- | --- | --- |
+| 报销事由 | expenseReason | 表头「事由」 |
+| 费用明细中的费用项目 | details[].expenseItem | 明细「费用项目」，先查询对应编码 |
+| 费用明细中的日期 | details[].expenseDate | 明细「费用发生日期」 |
+| 费用明细中的金额 | details[].amount | 明细「报销金额」，与表头总金额核对 |
+| 商业目的／费用产生原因说明 | details[].businessPurpose | 候选位置为明细「备注」，待财务确认 |
+
+空白金蝶表单还标出申请日期、费用承担部门、费用承担公司、明细不含税金额和收款人。申请日期的来源、组织与收款人编码、不含税金额的计算口径需要逐项确认。页面随登录人带出的默认值仅用于界面操作，程序建单需使用测试账套验证后的值。
+
+配置保存在测试环境，仓库中的示例仅用占位值。综合报销的详情响应没有独立总额控件，使用 `totalFromDetails` 将数值明细相加。会议／培训审批含公式总额，继续把公式总额和明细相加的结果比较。综合报销的日期以飞书返回时间自带的时区取当天日期。
+
+### 会议／培训费用项目
+
+真实查询契约确认后，可在会议／培训模板的 `kingdeeReadback.expenseItems` 加 `"sourceNameToCode": {"其它": "REPLACE_WITH_VERIFIED_EXPENSE_CODE"}`，并添加 `inputFields.code` 指向金蝶查询请求的编码字段。程序会按编码回查，确认唯一匹配后才把 `expenseItemCode` 写进准备好的明细，并保留原费用名称。配置了映射时，未列出的费用名称会停止处理。金蝶查询仍需在测试环境验证。

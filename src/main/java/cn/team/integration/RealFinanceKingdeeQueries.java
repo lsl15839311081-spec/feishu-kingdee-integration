@@ -17,13 +17,17 @@ final class RealFinanceKingdeeQueries {
     }
 
     Optional<String> findCode(JsonNode contract, String name) throws Exception {
-        if (name.isBlank()) {
-            throw new IllegalArgumentException("Finance lookup requires a name");
+        return findCode(contract, "name", name);
+    }
+
+    Optional<String> findCode(JsonNode contract, String filter, String value) throws Exception {
+        if (value.isBlank()) {
+            throw new IllegalArgumentException("Finance lookup requires a nonempty value");
         }
-        JsonNode rows = query(contract, Map.of("name", json.getNodeFactory().textNode(name)));
+        JsonNode rows = query(contract, Map.of(filter, json.getNodeFactory().textNode(value)));
         String match = null;
         for (JsonNode row : rows) {
-            if (name.equals(row.at(pointer(contract, "namePointer")).asText())) {
+            if (value.equals(row.at(pointer(contract, filter + "Pointer")).asText())) {
                 if (match != null) {
                     throw new IllegalStateException("Finance lookup yielded multiple exact matches");
                 }
