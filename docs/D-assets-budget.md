@@ -141,3 +141,26 @@ mvn test
 ## A 集成联调补充（2026-12-20）
 
 已通过飞书审批后台及实际定义 API 核对固定资产模板 definitionCode 为 E111E742-A4C4-43AB-907D-75857CE6A925，并在测试飞书应用订阅；虚拟机飞书长连接已建立。真实控件及选项元数据见 [asset-template-fields.json](../examples/asset-template-fields.json)，其中数量为 input 字符串控件、明细为 fieldList、型号为关联多维表格的 radioV2、部门及责任人为对象/人员控件。已按该定义实现 `FeishuAssetFormAdapter` 控件 ID 解析，并用合成样例 `examples/feishu_asset.json` 及真实脱敏回调/实例详情样例 `examples/feishu_asset_callback.json` 验证；全量 Java 测试现为 48 项通过。此前历史实例查询返回零条、创建测试实例的部门映射失败（需实际 open_department_id）；现在已收到领用类真实脱敏样例，转移/处置真实样例仍待补充。所有原始详情仅存测试虚拟机。
+
+## 金蝶测试资产卡片联调（2026-12-21）
+
+目标是在测试组织 `ryhk` 中新增一张专用固定资产卡片，为转移、处置审批的资产匹配提供可查询样本。
+
+计划测试数据（尚未正式建卡）：
+
+| 字段 | 值 |
+| --- | --- |
+| 所属组织 | `ryhk` |
+| 资产名称 | 飞书金蝶联调测试资产 |
+| 数量 | 1 |
+| 备注 | 仅用于飞书金蝶 D 模块转移、处置接口联调测试，不作为正式业务资产使用。 |
+
+测试机真实 API 验证结果：
+
+- `POST /kapi/v2/fa/fa_asset_card/getList`，请求 `data.org_number=ryhk`，返回 HTTP 200、`status=true`、`errorCode=0`，`totalCount=0`。
+- `POST /kapi/v2/fa/fa_asset_card/add` 已进入接口参数校验，返回 HTTP 200、`status=false`、`errorCode=400`。仅提供组织、资产名称、数量及备注时，提示以下字段必填：`originmethod_number`、`originmethod_name`、`isstoraged`、`realaccountdate`、`assetunit_number`、`number`、`usestatus_number`、`unit_number`、`finentry`、`billno`、`storeplace_number`、`assetcat_number`、`headusedept_number`。
+- `POST /kapi/v2/fa/fa_assetcategory/getList` 和 `POST /kapi/v2/fa/fa_storeplace/getList` 均能返回记录；具体候选编码及其在 `ryhk` 的适用性待确认。
+- 其他组织的资产卡片详情可以返回财务分录字段 `fin_originalval`、`fin_accumdepre`、`fin_networth`、`fin_policy_name`，其值不能直接作为 `ryhk` 的建卡财务参数。
+- 新增尝试完成后重新查询 `ryhk`，`totalCount=0`，尚未创建资产卡片。当前金蝶网页登录账号不可用，测试 API 授权仍有效。需从该账套确定有效的取得方式、使用状态、计量单位、使用部门、资产政策与财务分录等必填资料，再提交创建并回查验证。
+
+后续验收以 `ryhk` 中实际可查询、具有唯一资产编码且满足转移/处置业务状态要求的卡片为准。本文只记录脱敏接口和测试结果。
