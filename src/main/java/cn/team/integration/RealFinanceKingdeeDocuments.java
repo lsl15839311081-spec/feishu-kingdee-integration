@@ -14,6 +14,12 @@ final class RealFinanceKingdeeDocuments {
     record Document(String number, String status) {}
     record Result(Outcome outcome, Document document) {}
 
+    static final class AmountMismatch extends IllegalStateException {
+        AmountMismatch() {
+            super("Kingdee document amount does not match the approval");
+        }
+    }
+
     private final EnterpriseApiClient api;
     private final ObjectMapper json;
     private final RealFinanceKingdeeQueries queries;
@@ -56,7 +62,7 @@ final class RealFinanceKingdeeDocuments {
             throw new IllegalStateException("Kingdee document amount is missing or invalid");
         }
         if (actualAmount.compareTo(expectedAmount) != 0) {
-            throw new IllegalStateException("Kingdee document amount does not match the approval");
+            throw new AmountMismatch();
         }
         return Optional.of(new Document(number, status));
     }

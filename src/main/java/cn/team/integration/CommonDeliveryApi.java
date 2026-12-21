@@ -1,6 +1,7 @@
 package cn.team.integration;
 
 import java.util.*;
+import java.math.BigDecimal;
 import cn.team.integration.business.assets.AssetsService;
 import cn.team.integration.business.assets.FeishuAssetFormAdapter;
 import cn.team.integration.business.finance.FinanceService;
@@ -62,4 +63,25 @@ class CommonDeliveryApi {
                 "amount", document.fields().get("amount"), "stage", "READ_ONLY_MAPPING_VERIFIED");
     }
     @PostMapping("/approvals/refresh") List<Map<String,Object>> capture() throws Exception{return capture.refresh();}
+
+    @GetMapping("/approvals/{instanceId}/finance-check")
+    Map<String, String> checkFinance(@PathVariable String instanceId) throws Exception {
+        if (!api.pointsToKingdeeTestAccount()) return Map.of("state", "PENDING");
+        var rules = api.config("finance-preview.json");
+        var raw = api.readApproval(instanceId);
+        var lookup = rules.path(raw.path("approval_code").asText()).path("kingdeeReadback").path("documents");
+        if (lookup.isMissingNode()) return Map.of("state", "PENDING");
+        var document = new RealFinancePreview(api, finance, json, instanceId).preview(raw, rules);
+        if (document.businessType() != Models.Business.EXPENSE) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Expected an expense approval");
+        }
+        var amount = new BigDecimal(document.fields().get("amount").toString());
+        try {
+            return new RealFinanceKingdeeDocuments(api, json).find(document.instanceId(), amount, lookup)
+                    .map(match -> Map.of("state", "MATCHED"))
+                    .orElseGet(() -> Map.of("state", "NO_DOCUMENT"));
+        } catch (RealFinanceKingdeeDocuments.AmountMismatch mismatch) {
+            return Map.of("state", "AMOUNT_MISMATCH");
+        }
+    }
 }

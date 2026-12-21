@@ -58,7 +58,7 @@ class RealFinanceKingdeeDocumentsTest {
         when(api.queryKingdee(LOOKUP, request)).thenReturn(json.readTree("""
                 {"rows":[{"source":"TEST-APPROVAL","number":"TEST-01","status":"DRAFT","amount":2}]}
                 """));
-        assertThrows(IllegalStateException.class,
+        assertThrows(RealFinanceKingdeeDocuments.AmountMismatch.class,
                 () -> documents.saveDraft(SOURCE, BigDecimal.ONE, lookup, save, request));
         verify(api, never()).saveKingdee(anyString(), any(), anyString());
     }

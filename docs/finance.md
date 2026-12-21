@@ -112,6 +112,8 @@
 
 模板规则可以配置 `kingdeeReadback`。其中 `expenseItems` 使用审批明细的费用类型或项目名称查编码，`payees` 使用其同级的 `testPayeeName` 查询测试收款方，`documents` 按飞书实例 ID 查是否已有单据并校验状态。各查询独立启用。
 
+交付页在已通过的费用报销记录旁提供「核对金额」。它只读取飞书审批和金蝶测试账套，并要求金蝶返回的来源编号与该审批一致。仅按金蝶单号查询的接口可以用来验收测试草稿金额。接入交付页时，查询契约还需要按飞书来源编号过滤，并在返回中包含同一个来源编号。页面会显示待配置、未查到、金额不一致或金额已核对。
+
 每项查询配置 `path`、`request`、`inputFields` 和 `rowsPointer`。`inputFields.name` 或 `inputFields.source` 用 JSON Pointer 指向请求中已有的对应字段，例如 `/data/name`。基础资料还需要 `namePointer` 和 `codePointer`，单据需要 `sourcePointer`、`numberPointer`、`statusPointer` 和 `amountPointer`。指针是相对于结果或单行的 JSON Pointer。仅在测试确认查询按指定条件精确过滤且返回完整结果时设置 `completeExactQuery=true`。未核实的路径和字段应继续留空，测试收款方名称由测试账套提供。只读联调默认只查询。对带分页信息的查询，同时填写 `lastPagePointer` 和 `totalCountPointer`，例如 `/data/lastPage` 和 `/data/totalCount`。只有末页且总条数等于当前结果条数时，程序才使用这些结果。
 
 ### 综合报销首笔测试的字段核对
