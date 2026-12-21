@@ -96,7 +96,7 @@ class RealApprovalCapture {
         if (form.isTextual()) form = json.readTree(form.asText());
         if (!form.isArray()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         return Map.of("name", data.path("approval_name").asText("业务审批"),
-                "status", data.path("status").asText(), "fields", displayFields(form));
+                "status", data.path("status").asText(), "serialNo", data.path("serial_number").asText(""), "fields", displayFields(form));
     }
 
     private List<Map<String, Object>> displayFields(JsonNode form) {
@@ -121,9 +121,9 @@ class RealApprovalCapture {
     }
     List<Map<String,Object>> records() {
         return db.queryForList("""
-            SELECT instance_id,approval_code,business_type,approval_status,updated_at
+            SELECT instance_id,JSON_UNQUOTE(JSON_EXTRACT(raw_payload,'$.serial_number')) serial_no,approval_code,business_type,approval_status,updated_at
             FROM approval_record WHERE approval_code IS NOT NULL AND approval_code<>?
-            ORDER BY updated_at DESC LIMIT 500
+            ORDER BY serial_no DESC,created_at DESC LIMIT 500
             """, purchaseTemplate);
     }
 }

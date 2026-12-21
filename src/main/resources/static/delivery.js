@@ -11,7 +11,7 @@ function renderMapping(record){
 }
 async function load(){
  try{const r=await fetch("/api/delivery/purchases",{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);const records=await r.json();el("connection").textContent="在线";el("count").textContent=records.length;el("verified").textContent=records.filter(x=>x.status==="VERIFIED").length;el("records").replaceChildren();
- for(const x of records){const row=document.createElement("tr");const first=td(row,"");const button=document.createElement("button");button.className="record-link";button.textContent=x.instanceId;button.onclick=()=>{renderMapping(x);el("mapping").closest("details").open=true;el("mapping").scrollIntoView({block:"nearest"});};first.append(button);td(row,x.documentNo);td(row,x.status==="VERIFIED"?"建单回查成功":x.status);td(row,x.organization);td(row,x.updatedAt);el("records").append(row);}
+ for(const x of records){const row=document.createElement("tr");const first=td(row,"");const button=document.createElement("button");button.className="record-link";button.textContent=x.serialNo||"未取得编号";button.title=x.instanceId;button.onclick=()=>{renderMapping(x);el("mapping").closest("details").open=true;el("mapping").scrollIntoView({block:"nearest"});};first.append(button);td(row,x.documentNo);td(row,x.status==="VERIFIED"?"建单回查成功":x.status);td(row,x.organization);td(row,x.updatedAt);el("records").append(row);}
  if(records.length)renderMapping(records[0]);
  else {const row=document.createElement("tr");const cell=td(row,"暂无真实联调任务");cell.colSpan=5;el("records").append(row);}
  }catch(e){el("connection").textContent="异常";el("records").textContent="无法读取真实联调记录";}
@@ -33,7 +33,7 @@ function renderCatalog(){
    el("catalog-detail").textContent=x.documentNo+" ｜ "+billStatus(x.status)+" ｜ "+detail+" ｜ 金额 "+(x.amount??"—");
   };first.append(button);td(row,billStatus(x.status));td(row,x.date);
   td(row,x.lines.map(y=>(y.material_name||y.material_number||"未填物料")+" × "+(y.applyqty??"—")).join("；")||"无明细");
-  td(row,x.instanceId||"未关联");td(row,x.syncedAt);container.append(row);
+  td(row,x.instanceId?(x.serialNo||"未取得编号"):"未关联");td(row,x.syncedAt);container.append(row);
  }
  if(!rows.length){const row=document.createElement("tr");td(row,"没有符合条件的单据").colSpan=6;container.append(row);}
  el("catalog-status").textContent="显示 "+rows.length+" / "+catalogRecords.length+" 张";
@@ -55,16 +55,22 @@ el("catalog-refresh").onclick=async()=>{
 el("reload").onclick=()=>{load();loadCatalog();};
 loadCatalog();setInterval(loadCatalog,60000);
 
+let purchaseApprovals=[];
 async function loadApprovals(){
  try{
   const r=await fetch("/api/delivery/catalog/approvals",{cache:"no-store"});if(!r.ok)throw Error("请求失败");
-  const rows=await r.json();el("approval-records").replaceChildren();
-  const labels={VERIFIED:"已建单",WAITING_APPROVAL:"等待审批",NEEDS_MAPPING:"待配置映射",FAILED:"失败"};
-  for(const x of rows){const row=document.createElement("tr");const first=td(row,"");const detail=document.createElement("button");detail.className="record-link";detail.textContent=x.instance_id;detail.onclick=()=>openApproval({...x,approval_code:"D5E955E3-2E7A-4202-8963-C352F45AE7F5"});first.append(detail);td(row,approvalState(x.approval_status));
-   td(row,x.document_no?"已关联":labels[x.status]||x.status);td(row,x.document_no);td(row,x.last_error);const action=td(row,"");if(!x.document_no&&(x.status==="NEEDS_MAPPING"||x.status==="FAILED")){const b=document.createElement("button");b.className="record-link";b.textContent="配置测试映射";b.onclick=()=>configureMapping(x.instance_id);action.append(b);}el("approval-records").append(row);}
-  if(!rows.length){const row=document.createElement("tr");td(row,"暂无审批").colSpan=6;el("approval-records").append(row);}
+  purchaseApprovals=await r.json();renderPurchaseApprovals();
  }catch{el("approval-result").textContent="无法读取审批记录";}
 }
+function renderPurchaseApprovals(){
+ const search=el("approval-search").value.trim();
+ const rows=purchaseApprovals.filter(x=>!search||String(x.serial_no||"").includes(search)||x.instance_id.includes(search));el("approval-records").replaceChildren();
+  const labels={VERIFIED:"已建单",WAITING_APPROVAL:"等待审批",NEEDS_MAPPING:"待配置映射",FAILED:"失败"};
+  for(const x of rows){const row=document.createElement("tr");const first=td(row,"");const detail=document.createElement("button");detail.className="record-link";detail.textContent=x.serial_no||"未取得编号";detail.title=x.instance_id;detail.onclick=()=>openApproval({...x,approval_code:"D5E955E3-2E7A-4202-8963-C352F45AE7F5"});first.append(detail);td(row,approvalState(x.approval_status));
+   td(row,x.document_no?"已关联":labels[x.status]||x.status);td(row,x.document_no);td(row,x.last_error);const action=td(row,"");if(!x.document_no&&(x.status==="NEEDS_MAPPING"||x.status==="FAILED")){const b=document.createElement("button");b.className="record-link";b.textContent="配置测试映射";b.onclick=()=>configureMapping(x.instance_id,x.serial_no);action.append(b);}el("approval-records").append(row);}
+  if(!rows.length){const row=document.createElement("tr");td(row,"没有符合条件的审批").colSpan=6;el("approval-records").append(row);}
+}
+el("approval-search").oninput=renderPurchaseApprovals;
 el("approval-refresh").onclick=async()=>{
  const b=el("approval-refresh"); b.disabled=true;el("approval-result").textContent="正在获取审批及处理已配置映射…";
  try{const r=await fetch("/api/delivery/catalog/approvals/refresh",{method:"POST"});if(!r.ok)throw Error("同步失败");const d=await r.json();
@@ -73,11 +79,11 @@ el("approval-refresh").onclick=async()=>{
 };
 loadApprovals();setInterval(loadApprovals,60000);
 
-async function configureMapping(id){
+async function configureMapping(id,serialNo){
  const panel=el("approval-mapping");panel.replaceChildren();el("approval-result").textContent="正在加载可用测试编码…";
  try{
   const r=await fetch("/api/delivery/catalog/approvals/"+encodeURIComponent(id)+"/mapping");if(!r.ok)throw Error("查询失败");
-  const d=await r.json(), title=document.createElement("strong");title.textContent="审批 "+id;panel.append(title);
+  const d=await r.json(), title=document.createElement("strong");title.textContent="审批 "+(serialNo||"未取得编号");panel.append(title);
   const choices=[];
   for(const code of d.sourceCodes){
    const label=document.createElement("label");label.textContent="原始编码 "+(code||"空")+" → ";
@@ -137,9 +143,10 @@ function renderCommonApprovals() {
  const body = el("common-records"); body.replaceChildren();
  for (const x of rows) {
   const row = document.createElement("tr"), cell = td(row, ""), button = document.createElement("button");
-  button.className = "record-link"; button.textContent = templateNames[x.approval_code];
+  button.className = "record-link"; button.textContent = x.serial_no || "未取得编号"; button.title = x.instance_id;
   button.onclick = () => openApproval(x);
   cell.append(button);
+  td(row, templateNames[x.approval_code]);
   td(row, "真实飞书");
   td(row, approvalState(x.approval_status));
   td(row, "已读取 · 待金蝶建单验证");
@@ -148,7 +155,7 @@ function renderCommonApprovals() {
  }
  if (!rows.length) {
   const row = document.createElement("tr");
-  td(row, "暂无真实审批记录").colSpan = 5; body.append(row);
+  td(row, "暂无真实审批记录").colSpan = 6; body.append(row);
  }
 }
 function detailFields(fields, container) {
@@ -210,7 +217,7 @@ let detailRequest = 0;
 async function openApproval(record) {
  const request = ++detailRequest;
  el("dialog-title").textContent = templateNames[record.approval_code];
- el("dialog-status").textContent = approvalState(record.approval_status) + " · 真实飞书";
+ el("dialog-status").textContent = approvalState(record.approval_status) + " · 真实飞书" + (record.serial_no ? " · 编号 " + record.serial_no : "");
  el("dialog-fields").textContent = "正在读取审批明细…";
  el("approval-dialog").showModal();
  try {

@@ -93,7 +93,8 @@ class PurchaseCatalog {
     List<Map<String,Object>> records() {
         return db.query("""
             SELECT s.*, (SELECT MIN(r.instance_id) FROM document_relation r
-              WHERE r.kingdee_form_id='pm_purapplybill' AND r.kingdee_document_id=s.document_id AND r.document_no=s.document_no) instance_id
+              WHERE r.kingdee_form_id='pm_purapplybill' AND r.kingdee_document_id=s.document_id AND r.document_no=s.document_no) instance_id,
+            (SELECT JSON_UNQUOTE(JSON_EXTRACT(a.raw_payload,'$.serial_number')) FROM approval_record a WHERE a.instance_id=(SELECT MIN(r.instance_id) FROM document_relation r WHERE r.kingdee_form_id='pm_purapplybill' AND r.kingdee_document_id=s.document_id AND r.document_no=s.document_no)) serial_no
             FROM kingdee_purchase_snapshot s ORDER BY s.modified_time DESC,s.document_no DESC
             """, (rs,n) -> {
             JsonNode row;
@@ -106,6 +107,7 @@ class PurchaseCatalog {
             result.put("status",rs.getString("document_status"));
             result.put("date",rs.getString("business_date"));
             result.put("instanceId",rs.getString("instance_id"));
+            result.put("serialNo",rs.getString("serial_no"));
             result.put("syncedAt",rs.getTimestamp("synced_at").toString());
             result.put("lines",row.path("billentry"));
             result.put("amount",row.path("totalallamount"));

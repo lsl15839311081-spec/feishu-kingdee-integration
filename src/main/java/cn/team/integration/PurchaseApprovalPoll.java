@@ -184,10 +184,10 @@ class PurchaseApprovalPoll {
     }
     List<Map<String,Object>> approvals() {
         return db.queryForList("""
-            SELECT a.instance_id,a.approval_status,a.updated_at,t.status,t.last_error,
+            SELECT a.instance_id,JSON_UNQUOTE(JSON_EXTRACT(a.raw_payload,'$.serial_number')) serial_no,a.approval_status,a.updated_at,t.status,t.last_error,
                (SELECT MIN(r.document_no) FROM document_relation r WHERE r.instance_id=a.instance_id AND r.kingdee_form_id='pm_purapplybill') document_no
             FROM approval_record a LEFT JOIN sync_task t ON t.task_key=CONCAT('REAL_PURCHASE:',a.instance_id)
-            WHERE a.approval_code=? AND a.business_type='PROCUREMENT' ORDER BY a.updated_at DESC
+            WHERE a.approval_code=? AND a.business_type='PROCUREMENT' ORDER BY serial_no DESC,a.created_at DESC
             """,template);
     }
 }
