@@ -131,3 +131,9 @@
 真实查询契约确认后，可在会议／培训模板的 `kingdeeReadback.expenseItems` 加 `"sourceNameToCode": {"其它": "REPLACE_WITH_VERIFIED_EXPENSE_CODE"}`，并添加 `inputFields.code` 指向金蝶查询请求的编码字段。程序会按编码回查，确认唯一匹配后才把 `expenseItemCode` 写进准备好的明细，并保留原费用名称。配置了映射时，未列出的费用名称会停止处理。金蝶查询仍需在测试环境验证。
 
 金蝶单据查询现在会校验来源审批、单号、状态和金额。暂存流程已实现并用模拟金蝶响应测试，仍未启用实际写入。接入实际写入前，要在测试账套确认目标单据、完整保存字段、来源编号的唯一性，以及保存接口只做暂存。已存在且核对通过的单据直接复用。保存超时后先回查，查不到时返回「未确认」。同一次处理只发起一次保存。
+
+### 首笔会议／培训暂存联调
+
+只读预览默认保持开启条件不变。确认测试账套已发布普通费用报销单暂存和查询接口后，才能为首笔 1 元人民币会议／培训样单配置 `kingdeeDraft`。该配置要包含 `allowedInstance`、实际暂存 `path`、已验证的 `draftStatus`、`sourcePointer`，以及 `draftOnlyConfirmed` 和 `uniqueSourceConfirmed`。还需配置 `request` 保存请求模板、`headerFields` 表头映射、`linesPointer` 明细数组位置、`lineTemplate` 单行模板和 `lineFields` 明细映射。映射键是 B 字段名，值是指向模板内已有字段的 JSON Pointer。表头必须绑定 `source`，明细必须绑定 `expenseItemCode` 和 `amount`。模板中的测试部门、收款人和税额按金蝶确认值配置。
+
+同时保留 `kingdeeReadback.expenseItems`、`kingdeeReadback.documents`，并仅在单次联调启动时传入 `--integration.real-test.finance-save-draft=true`。程序限制目标为金蝶测试域名，限制为配置的单笔 1 元人民币会议／培训审批，保存前后按来源编号回查。保存配置需要留在测试环境。当前尚缺已发布接口和测试账套实测结果。

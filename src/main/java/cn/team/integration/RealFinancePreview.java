@@ -90,9 +90,42 @@ class RealFinancePreview implements ApplicationRunner {
         if (rule.has("kingdeeReadback")) {
             document = verifyKingdeeLookups(document, rule.path("kingdeeReadback"));
         }
+        if (List.of("true").equals(args.getOptionValues("integration.real-test.finance-save-draft"))) {
+            saveTestDraft(document, rule);
+        }
         LoggerFactory.getLogger(RealFinancePreview.class).info(
                 "Finance preview passed: business={}, expenseType={}, lines={}",
                 document.businessType(), document.fields().get("expenseType"), document.lines().size());
+    }
+
+    private void saveTestDraft(Models.DocumentRequest document, JsonNode rule) throws Exception {
+        JsonNode config = rule.path("kingdeeDraft");
+        if (!api.pointsToKingdeeTestAccount() || !document.instanceId().equals(config.path("allowedInstance").asText())
+                || !"MEETING_TRAINING".equals(document.fields().get("expenseType"))) {
+            throw new IllegalStateException("Draft saving requires the configured meeting approval and Kingdee test account");
+        }
+        var amount = new java.math.BigDecimal(document.fields().get("amount").toString());
+        if (amount.compareTo(java.math.BigDecimal.ONE) != 0
+                || !"CNY".equals(document.fields().get("currency"))
+                || !rule.path("kingdeeReadback").has("expenseItems")
+                || document.lines().stream().anyMatch(line -> !(line.get("expenseItemCode") instanceof String code)
+                    || code.isBlank())) {
+            throw new IllegalStateException("Draft saving requires the one-yuan test approval and verified expense items");
+        }
+        if (config.path("draftStatus").asText().isBlank()) {
+            throw new IllegalArgumentException("Missing verified Kingdee draft status");
+        }
+        var payload = RealFinanceDraftPayload.build(document, config, json);
+        var result = new RealFinanceKingdeeDocuments(api, json).saveDraft(document.instanceId(), amount,
+                rule.path("kingdeeReadback").path("documents"), config, payload);
+        if (result.outcome() == RealFinanceKingdeeDocuments.Outcome.UNCONFIRMED) {
+            throw new IllegalStateException("Kingdee draft result is unconfirmed; verify before retrying");
+        }
+        if (!config.path("draftStatus").asText().equals(result.document().status())) {
+            throw new IllegalStateException("Kingdee returned a status other than the configured draft status");
+        }
+        LoggerFactory.getLogger(RealFinancePreview.class).info("Finance test draft result: {}",
+                result.outcome());
     }
 
     static Models.DocumentRequest withRecognizedInvoices(Models.DocumentRequest document, Set<String> recognized) {

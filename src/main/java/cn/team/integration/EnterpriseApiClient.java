@@ -32,6 +32,17 @@ public class EnterpriseApiClient {
         this.appId=appId; this.clientId=clientId; this.username=username; this.accountId=accountId; this.kingdee=kingdee;
     }
 
+    boolean pointsToKingdeeTestAccount() {
+        URI endpoint = URI.create(kingdee);
+        String host = endpoint.getHost();
+        return "https".equalsIgnoreCase(endpoint.getScheme()) && host != null
+                && host.toLowerCase(Locale.ROOT).matches("[a-z0-9-]+\\.test\\.kdgalaxy\\.com")
+                && endpoint.getUserInfo() == null && endpoint.getQuery() == null
+                && endpoint.getFragment() == null
+                && (endpoint.getPort() == -1 || endpoint.getPort() == 443)
+                && (endpoint.getPath().isEmpty() || "/".equals(endpoint.getPath()));
+    }
+
     public JsonNode readApproval(String instanceId) throws Exception {
         if(!instanceId.matches("[A-Za-z0-9_-]+"))throw new IllegalArgumentException("Invalid approval instance");
         return feishuApproval(feishuToken(),instanceId);
