@@ -23,6 +23,9 @@ final class RealFinanceDraftPayload {
         }
         var savedFields = new LinkedHashMap<>(document.fields());
         savedFields.put("source", document.instanceId());
+        if (contract.path("headerFields").has("billNumber")) {
+            savedFields.put("billNumber", RealFinanceKingdeeDocuments.billNumberForSource(document.instanceId()));
+        }
         ObjectNode payload = template.deepCopy();
         bind(payload, contract.path("headerFields"), savedFields, json);
         JsonNode detail = payload.at(pointer(contract.path("linesPointer")));

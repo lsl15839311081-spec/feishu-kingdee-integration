@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -39,7 +41,10 @@ final class RealFinanceKingdeeDocuments {
         String numberPointer = pointer(contract, "numberPointer");
         String statusPointer = pointer(contract, "statusPointer");
         String amountPointer = pointer(contract, "amountPointer");
-        var rows = queries.query(contract, Map.of("source", json.getNodeFactory().textNode(source)));
+        boolean byBillNumber = contract.path("inputFields").has("billNumber");
+        String lookupKey = byBillNumber ? "billNumber" : "source";
+        String lookupValue = byBillNumber ? billNumberForSource(source) : source;
+        var rows = queries.query(contract, Map.of(lookupKey, json.getNodeFactory().textNode(lookupValue)));
         if (rows.isEmpty()) {
             return Optional.empty();
         }
@@ -54,6 +59,9 @@ final class RealFinanceKingdeeDocuments {
         String status = row.at(statusPointer).asText();
         if (number.isBlank() || status.isBlank()) {
             throw new IllegalStateException("Kingdee document number or status is missing");
+        }
+        if (byBillNumber && !lookupValue.equals(number)) {
+            throw new IllegalStateException("Kingdee document number does not match the lookup");
         }
         BigDecimal actualAmount;
         try {
@@ -81,7 +89,9 @@ final class RealFinanceKingdeeDocuments {
         if (!save.path("uniqueSourceConfirmed").asBoolean(false)
                 || !save.path("draftOnlyConfirmed").asBoolean(false)
                 || !path.matches("/v2/[A-Za-z0-9_/-]+")
-                || !source.equals(payload.at(pointer(save, "sourcePointer")).asText())) {
+                || !source.equals(payload.at(pointer(save, "sourcePointer")).asText())
+                || lookup.path("inputFields").has("billNumber")
+                    && !billNumberForSource(source).equals(payload.at(pointer(save.path("headerFields"), "billNumber")).asText())) {
             throw new IllegalArgumentException("Verified draft save contract and matching source required");
         }
         try {
@@ -95,6 +105,15 @@ final class RealFinanceKingdeeDocuments {
         return find(source, amount, lookup)
                 .map(document -> new Result(Outcome.VERIFIED_AFTER_SAVE, document))
                 .orElseGet(() -> new Result(Outcome.UNCONFIRMED, null));
+    }
+
+    static String billNumberForSource(String source) {
+        if (!source.matches("(?i)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
+            throw new IllegalArgumentException("Expected a Feishu approval UUID for Kingdee bill number");
+        }
+        // Kingdee limits the bill number to 30 characters. All 128 UUID bits fit in 26 base-32 digits.
+        String digits = new BigInteger(source.replace("-", ""), 16).toString(32).toUpperCase(Locale.ROOT);
+        return "B" + "0".repeat(26 - digits.length()) + digits;
     }
 
     private static String pointer(JsonNode contract, String key) {

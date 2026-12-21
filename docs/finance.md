@@ -112,7 +112,7 @@
 
 模板规则可以配置 `kingdeeReadback`。其中 `expenseItems` 使用审批明细的费用类型或项目名称查编码，`payees` 使用其同级的 `testPayeeName` 查询测试收款方，`documents` 按飞书实例 ID 查是否已有单据并校验状态。各查询独立启用。
 
-交付页在已通过的费用报销记录旁提供「核对金额」。它只读取飞书审批和金蝶测试账套，并要求金蝶返回的来源编号与该审批一致。仅按金蝶单号查询的接口可以用来验收测试草稿金额。接入交付页时，查询契约还需要按飞书来源编号过滤，并在返回中包含同一个来源编号。页面会显示待配置、未查到、金额不一致或金额已核对。
+交付页在已通过的费用报销记录旁提供「核对金额」。它只读取飞书审批和金蝶测试账套，并要求金蝶返回的来源编号与该审批一致。查询契约可直接按来源编号过滤，也可配置 `inputFields.billNumber`，按飞书实例 UUID 转成的固定 27 位单号过滤。后者的暂存契约通过 `headerFields.billNumber` 写入 `/data/0/billno`，通过 `headerFields.source` 写入 `/data/0/trdbizno`。查询需返回 `billno`、`trdbizno`、`billstatus` 和 `reimburseamount`，并校验结果总数。用金蝶内置测试面板已验证同格式的一元草稿可保存，回查返回唯一记录、原始来源编号和暂存状态。
 
 每项查询配置 `path`、`request`、`inputFields` 和 `rowsPointer`。`inputFields.name` 或 `inputFields.source` 用 JSON Pointer 指向请求中已有的对应字段，例如 `/data/name`。基础资料还需要 `namePointer` 和 `codePointer`，单据需要 `sourcePointer`、`numberPointer`、`statusPointer` 和 `amountPointer`。指针是相对于结果或单行的 JSON Pointer。仅在测试确认查询按指定条件精确过滤且返回完整结果时设置 `completeExactQuery=true`。未核实的路径和字段应继续留空，测试收款方名称由测试账套提供。只读联调默认只查询。对带分页信息的查询，同时填写 `lastPagePointer` 和 `totalCountPointer`，例如 `/data/lastPage` 和 `/data/totalCount`。只有末页且总条数等于当前结果条数时，程序才使用这些结果。
 
@@ -142,4 +142,4 @@
 
 只读预览默认保持开启条件不变。确认测试账套已发布普通费用报销单暂存和查询接口后，才能为首笔 1 元人民币会议／培训样单配置 `kingdeeDraft`。该配置要包含 `allowedInstance`、实际暂存 `path`、已验证的 `draftStatus`、`sourcePointer`，以及 `draftOnlyConfirmed` 和 `uniqueSourceConfirmed`。还需配置 `request` 保存请求模板、`headerFields` 表头映射、`linesPointer` 明细数组位置、`lineTemplate` 单行模板和 `lineFields` 明细映射。映射键是 B 字段名，值是指向模板内已有字段的 JSON Pointer。表头必须绑定 `source`，明细必须绑定 `expenseItemCode` 和 `amount`。模板中的测试部门、收款人和税额按金蝶确认值配置。
 
-同时保留 `kingdeeReadback.expenseItems`、`kingdeeReadback.documents`，并仅在单次联调启动时传入 `--integration.real-test.finance-save-draft=true`。程序限制目标为金蝶测试域名，限制为配置的单笔 1 元人民币会议／培训审批，保存前后按来源编号回查。保存配置需要留在测试环境。当前尚缺已发布接口和测试账套实测结果。
+同时保留 `kingdeeReadback.expenseItems`、`kingdeeReadback.documents`，并仅在单次联调启动时传入 `--integration.real-test.finance-save-draft=true`。程序限制目标为金蝶测试域名，限制为配置的单笔 1 元人民币会议／培训审批，保存前后回查并核对来源。保存配置留在测试环境。内置测试面板的暂存与回查已经验证，项目测试应用使用真实飞书样单的完整运行需要单独验证。
