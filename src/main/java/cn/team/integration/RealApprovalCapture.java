@@ -1,8 +1,12 @@
 package cn.team.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import java.util.*;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -13,8 +17,17 @@ import org.springframework.stereotype.Service;
 class RealApprovalCapture {
     private final EnterpriseApiClient api;
     private final JdbcTemplate db;
+    private final ObjectMapper json;
 
-    RealApprovalCapture(EnterpriseApiClient api,JdbcTemplate db){this.api=api;this.db=db;}
+    private final String purchaseTemplate;
+
+    RealApprovalCapture(EnterpriseApiClient api, JdbcTemplate db, ObjectMapper json,
+                        @Value("${integration.real-test.purchase-template:D5E955E3-2E7A-4202-8963-C352F45AE7F5}") String purchaseTemplate) {
+        this.api = api;
+        this.db = db;
+        this.json = json;
+        this.purchaseTemplate = purchaseTemplate;
+    }
 
     @Scheduled(initialDelay=60000,fixedDelayString="${integration.real-test.approval-capture-interval-ms:120000}")
     void scheduled() {
@@ -72,11 +85,45 @@ class RealApprovalCapture {
             task,attempt,"FEISHU_APPROVAL_CAPTURE",state,error);
     }
 
+    Map<String, Object> detail(String instanceId) throws Exception {
+        var rows = db.queryForList("""
+            SELECT raw_payload, business_type FROM approval_record
+            WHERE instance_id=? AND approval_code IS NOT NULL
+            """, instanceId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        JsonNode data = json.readTree(rows.getFirst().get("raw_payload").toString());
+        JsonNode form = data.path("form");
+        if (form.isTextual()) form = json.readTree(form.asText());
+        if (!form.isArray()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return Map.of("name", data.path("approval_name").asText("业务审批"),
+                "status", data.path("status").asText(), "fields", displayFields(form));
+    }
+
+    private List<Map<String, Object>> displayFields(JsonNode form) {
+        var fields = new ArrayList<Map<String, Object>>();
+        for (JsonNode field : form) {
+            String name = field.path("name").asText();
+            if (name.isBlank()) continue;
+            String type = field.path("type").asText();
+            JsonNode value = field.path("value");
+            if ("fieldList".equals(type) && value.isArray()) {
+                var lines = new ArrayList<List<Map<String, Object>>>();
+                for (JsonNode line : value) if (line.isArray()) lines.add(displayFields(line));
+                fields.add(Map.of("name", name, "rows", lines));
+            } else if (Set.of("amount", "number", "formula", "date", "serialNumber", "radioV2",
+                    "input", "textarea", "text").contains(type) && value.isValueNode() && !value.isNull()) {
+                fields.add(Map.of("name", name, "value", value.asText()));
+            } else if (!value.isMissingNode() && !value.isNull()) {
+                fields.add(Map.of("name", name, "value", "已提供（明细请在飞书查看）"));
+            }
+        }
+        return fields;
+    }
     List<Map<String,Object>> records() {
         return db.queryForList("""
             SELECT instance_id,approval_code,business_type,approval_status,updated_at
-            FROM approval_record WHERE approval_code IS NOT NULL AND business_type<>'PROCUREMENT'
+            FROM approval_record WHERE approval_code IS NOT NULL AND approval_code<>?
             ORDER BY updated_at DESC LIMIT 500
-            """);
+            """, purchaseTemplate);
     }
 }

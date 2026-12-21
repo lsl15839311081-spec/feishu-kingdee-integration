@@ -66,10 +66,12 @@ public class AssetsService {
             if (assetName != null) line.put("assetName", assetName);
             if (card != null) putIfPresent(line, "cardNumber", card.cardNumber());
             putIfPresent(line, "model", modelValue);
+            putIfPresent(line, "modelRemark", Fields.value(row, "备注(型号)", "modelRemark"));
             if (quantity != null) line.put("quantity", quantity);
             putIfPresent(line, "expectedUseTime", Fields.value(row, "expectedUseTime", "预计使用时间"));
             putIfPresent(line, "useDepartment", Fields.value(row, "useDepartment", "使用部门"));
             putIfPresent(line, "responsiblePerson", Fields.value(row, "responsiblePerson", "责任人"));
+            putIfPresent(line, "remark", Fields.value(row, "备注", "remark"));
             lines.add(line);
         }
         if (lines.isEmpty()) throw new IllegalArgumentException("Missing asset details");
@@ -77,7 +79,7 @@ public class AssetsService {
         switch (action) {
             case REQUISITION -> {}
             case CHANGE -> {
-                if (Fields.text(fields, "changeReason", "变更原因", "必要性说明") == null)
+                if (Fields.text(fields, "changeReason", "变更原因", "必要性说明", "necessity") == null)
                     throw new IllegalArgumentException("Missing changeReason");
                 Object changes = Fields.value(fields, "changes", "变更内容", "变更事项");
                 if (changes != null) {
@@ -92,7 +94,7 @@ public class AssetsService {
                 if (Fields.empty(Fields.value(fields, "storageLocation", "存放地点"))) {
                     if (Fields.text(fields, "disposalMethod", "处置方式") == null)
                         throw new IllegalArgumentException("Missing disposalMethod");
-                    if (Fields.text(fields, "disposalReason", "处置原因", "必要性说明") == null)
+                    if (Fields.text(fields, "disposalReason", "处置原因", "必要性说明", "necessity") == null)
                         throw new IllegalArgumentException("Missing disposalReason");
                 }
             }

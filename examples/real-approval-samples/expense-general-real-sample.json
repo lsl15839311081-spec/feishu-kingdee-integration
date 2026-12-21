@@ -1,0 +1,120 @@
+{
+  "event": {
+    "definition_code": "FAE9A4CA-15C3-4F93-8A7B-237BDFECE694",
+    "definition_name": "金蝶测试 费用报销-综合类",
+    "end_time": 1797767014,
+    "event": "approve",
+    "start_time": 1797767014,
+    "type": "approval",
+    "approval_code": "FAE9A4CA-15C3-4F93-8A7B-237BDFECE694",
+    "instance_code": "TEST-expense-general"
+  },
+  "details": {
+    "approval_name": "金蝶测试 费用报销-综合类",
+    "start_time": "1797767014113",
+    "end_time": "1797767014320",
+    "status": "APPROVED",
+    "form": [
+      {
+        "id": "widget16510509704570001",
+        "name": "报销事由",
+        "type": "textarea",
+        "ext": null,
+        "value": "系统接口联调测试，无实际报销"
+      },
+      {
+        "id": "widget17921290440470001",
+        "name": "是否需要相关人员审批",
+        "type": "radioV2",
+        "ext": null,
+        "value": "否",
+        "option": {
+          "key": "mvajd0en-lgb2ql864ah-0",
+          "text": "否"
+        }
+      },
+      {
+        "id": "widget16510509950440001",
+        "name": "费用明细",
+        "type": "fieldList",
+        "ext": [
+          {
+            "capitalValue": "",
+            "id": "widget16510510254730001",
+            "sumItems": "[{\"currency\":\"CNY\",\"value\":\"1\"}]",
+            "type": "amount",
+            "value": "1.00"
+          }
+        ],
+        "value": [
+          [
+            {
+              "id": "widget17924589181380001",
+              "name": "费用项目",
+              "type": "radioV2",
+              "ext": null,
+              "value": "投标费",
+              "option": {
+                "key": "投标费",
+                "text": "投标费"
+              }
+            },
+            {
+              "id": "widget17920533060440001",
+              "name": "商业目的/费用产生原因说明",
+              "type": "input",
+              "ext": null,
+              "value": "仅接口联调测试"
+            },
+            {
+              "id": "widget16510510138590001",
+              "name": "日期（年-月-日）",
+              "type": "date",
+              "ext": null,
+              "value": "2026-12-20T00:00:00+08:00",
+              "timezoneOffset": -480
+            },
+            {
+              "id": "widget16510510254730001",
+              "name": "金额",
+              "type": "amount",
+              "ext": {
+                "capitalValue": "壹元整",
+                "currency": "CNY",
+                "currencyRange": [
+                  "CNY"
+                ],
+                "maxValue": "",
+                "minValue": ""
+              },
+              "value": 1
+            }
+          ]
+        ],
+        "option": {
+          "input_type": "LIST",
+          "mobile_detail_type": "CARD",
+          "print_type": "LIST"
+        }
+      },
+      {
+        "id": "widget17933474800820001",
+        "name": "是否为他人代提交",
+        "type": "radioV2",
+        "ext": null,
+        "value": "否",
+        "option": {
+          "key": "mvuosbo2-leu6tshlutk-0",
+          "text": "否"
+        }
+      }
+    ],
+    "approval_code": "FAE9A4CA-15C3-4F93-8A7B-237BDFECE694",
+    "reverted": false,
+    "instance_code": "TEST-expense-general",
+    "user_id": "TEST_USER",
+    "open_id": "ou_TEST_USER",
+    "department_id": "TEST_DEPARTMENT",
+    "serial_number": "TEST-SERIAL"
+  }
+}

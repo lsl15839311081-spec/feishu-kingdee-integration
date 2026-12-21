@@ -1,0 +1,120 @@
+{
+  "source": "Feishu approval definition API",
+  "approval_code": "FE4B99C5-D682-4197-B689-3B3089E81F91",
+  "approval_name": "金蝶测试-支付申请",
+  "form": [
+    {
+      "id": "widget17920540716250001",
+      "name": "关联审批",
+      "type": "connect",
+      "required": false
+    },
+    {
+      "id": "widget17926526645770001",
+      "name": "明细",
+      "type": "fieldList",
+      "required": true,
+      "children": [
+        {
+          "id": "widget17924595150330001",
+          "name": "费用项目",
+          "type": "radioV2",
+          "required": true,
+          "dynamicOptions": true
+        },
+        {
+          "id": "widget16510492382000001",
+          "name": "付款事由",
+          "type": "textarea",
+          "required": true
+        },
+        {
+          "id": "widget16510492513760001",
+          "name": "付款金额",
+          "type": "amount",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "widget16510493228640001",
+      "name": "银行账户",
+      "type": "account",
+      "required": true
+    },
+    {
+      "id": "widget17920542851380001",
+      "name": "付款控制",
+      "type": "radioV2",
+      "required": true,
+      "options": [
+        {
+          "value": "mvadpuxu-0in218k8gqsp-0",
+          "text": "货到付款"
+        },
+        {
+          "value": "mvadpuxu-g5ofk68to5u-1",
+          "text": "预付30%，货到付款70%"
+        },
+        {
+          "value": "mvadpuxu-dklt374ztu7-2",
+          "text": "预付30%，验收前累计付款60%，质保金10%"
+        },
+        {
+          "value": "mvadpuxu-s9q72pr77-3",
+          "text": "到票30天后付款"
+        },
+        {
+          "value": "mvadpuxu-8ejtvf5s53s-4",
+          "text": "到票60天后付款"
+        },
+        {
+          "value": "mvadpuxu-muhxi632jh8-5",
+          "text": "到票90天后付款"
+        },
+        {
+          "value": "mvadpuxu-wyyejm8lchh-6",
+          "text": "月结"
+        },
+        {
+          "value": "mvadpuxu-ole63jslj7-7",
+          "text": "按项目计划付款"
+        }
+      ]
+    },
+    {
+      "id": "widget16510493109960001",
+      "name": "付款日期",
+      "type": "date",
+      "required": true
+    },
+    {
+      "id": "widget17942747398020001",
+      "name": "备注",
+      "type": "input",
+      "required": false
+    },
+    {
+      "id": "widget17921294228160001",
+      "name": "是否需要相关人员审批",
+      "type": "radioV2",
+      "required": true,
+      "options": [
+        {
+          "value": "mvajl4o0-l3lh95e6pb-0",
+          "text": "是"
+        },
+        {
+          "value": "mvajl4o0-3o8ohwq45u3-0",
+          "text": "否"
+        }
+      ]
+    },
+    {
+      "id": "widget16510493307470001",
+      "name": "附件",
+      "type": "attachmentV2",
+      "required": false
+    }
+  ]
+}

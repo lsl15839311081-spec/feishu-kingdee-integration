@@ -1,0 +1,149 @@
+{
+  "event": {
+    "definition_code": "A03BA632-F22F-4788-A211-C75BCF8133CB",
+    "definition_name": "金蝶测试 费用报销-会议/培训",
+    "end_time": 1797766006,
+    "event": "approve",
+    "start_time": 1797766006,
+    "type": "approval",
+    "approval_code": "A03BA632-F22F-4788-A211-C75BCF8133CB",
+    "instance_code": "TEST-expense-meeting"
+  },
+  "details": {
+    "approval_name": "金蝶测试 费用报销-会议/培训",
+    "start_time": "1797766006664",
+    "end_time": "1797766006889",
+    "status": "APPROVED",
+    "form": [
+      {
+        "id": "widget17920738064510001",
+        "name": "流水号",
+        "type": "serialNumber",
+        "ext": null,
+        "value": "TEST-SERIAL"
+      },
+      {
+        "id": "widget16510509704570001",
+        "name": "报销事由",
+        "type": "textarea",
+        "ext": null,
+        "value": "系统接口联调测试，无实际报销"
+      },
+      {
+        "id": "widget17921291960930001",
+        "name": "是否需要相关领导审批",
+        "type": "radioV2",
+        "ext": null,
+        "value": "否",
+        "option": {
+          "key": "mvajg9q6-ruoy0s1aqc-0",
+          "text": "否"
+        }
+      },
+      {
+        "id": "widget16510509950440001",
+        "name": "费用明细",
+        "type": "fieldList",
+        "ext": [
+          {
+            "capitalValue": "",
+            "id": "widget17918948409950001",
+            "sumItems": "[{\"currency\":\"CNY\",\"value\":\"1\"}]",
+            "type": "amount",
+            "value": "1.00"
+          }
+        ],
+        "value": [
+          [
+            {
+              "id": "widget17918947102380001",
+              "name": "费用类型",
+              "type": "radioV2",
+              "ext": null,
+              "value": "其它",
+              "option": {
+                "key": "mv6nufam-lnb8anrhrw-7",
+                "text": "其它"
+              }
+            },
+            {
+              "id": "widget17918949390420001",
+              "name": "说明 2",
+              "type": "text",
+              "ext": null,
+              "value": "住宿≤400元/天/间"
+            },
+            {
+              "id": "widget17918949418120001",
+              "name": "说明 3",
+              "type": "text",
+              "ext": null,
+              "value": "伙⻝≤100元/天/人"
+            },
+            {
+              "id": "widget17918949435820001",
+              "name": "说明 4",
+              "type": "text",
+              "ext": null,
+              "value": "专家咨询费：正高1500元/次/人、副高1000元/次/人、其他600元/次/人"
+            },
+            {
+              "id": "widget17918948409950001",
+              "name": "金额",
+              "type": "amount",
+              "ext": {
+                "capitalValue": "壹元整",
+                "currency": "CNY",
+                "currencyRange": [
+                  "CNY"
+                ],
+                "maxValue": "",
+                "minValue": ""
+              },
+              "value": 1
+            },
+            {
+              "id": "widget17918948561980001",
+              "name": "备注",
+              "type": "input",
+              "ext": null,
+              "value": "仅接口测试"
+            }
+          ]
+        ],
+        "option": {
+          "input_type": "LIST",
+          "mobile_detail_type": "CARD",
+          "print_type": "LIST"
+        }
+      },
+      {
+        "id": "widget17918950918870001",
+        "name": "总金额",
+        "type": "formula",
+        "ext": {
+          "capitalValue": "壹元整"
+        },
+        "value": 1
+      },
+      {
+        "id": "widget17933473633920001",
+        "name": "是否为他人代提交",
+        "type": "radioV2",
+        "ext": null,
+        "value": "否",
+        "option": {
+          "key": "mvuoptmo-6rlf8t8y4uf-0",
+          "text": "否"
+        }
+      }
+    ],
+    "approval_code": "A03BA632-F22F-4788-A211-C75BCF8133CB",
+    "reverted": false,
+    "instance_code": "TEST-expense-meeting",
+    "user_id": "TEST_USER",
+    "open_id": "ou_TEST_USER",
+    "department_id": "TEST_DEPARTMENT",
+    "serial_number": "TEST-SERIAL"
+  }
+}

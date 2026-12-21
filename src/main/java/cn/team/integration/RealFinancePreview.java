@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -210,6 +211,16 @@ class RealFinancePreview implements ApplicationRunner {
         var lines = new ArrayList<Map<String, Object>>();
         for (JsonNode row : details) {
             lines.add(values(row, rule.path("lineFields")));
+        }
+        if (rule.path("deriveAmountFromLines").asBoolean(false) && !fields.containsKey("amount")) {
+            BigDecimal total = BigDecimal.ZERO;
+            for (Map<String, Object> line : lines) {
+                if (!(line.get("amount") instanceof Number amount)) {
+                    throw new IllegalArgumentException("Expected numeric finance detail amount");
+                }
+                total = total.add(new BigDecimal(amount.toString()));
+            }
+            fields.put("amount", total);
         }
         fields.put("details", lines);
         if ("GENERAL".equals(type) && rule.path("totalFromDetails").asBoolean(false)
