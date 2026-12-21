@@ -10,7 +10,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
@@ -50,9 +52,6 @@ class RealFinancePreview implements ApplicationRunner {
         JsonNode approval = api.readApproval(instanceId);
         var document = preview(approval, rules);
         JsonNode rule = rules.path(approval.path("approval_code").asText());
-        if (rule.has("kingdeeReadback")) {
-            document = verifyKingdeeLookups(document, rule.path("kingdeeReadback"));
-        }
         if (rule.has("invoiceAttachmentControlIds")) {
             var links = FinanceApprovalAttachments.links(form(approval),
                     stringSet(rule.path("invoiceAttachmentControlIds")),
@@ -80,15 +79,32 @@ class RealFinancePreview implements ApplicationRunner {
                 }
             }
             if (!ocrExecutable.isBlank()) {
+                document = withRecognizedInvoices(document, invoiceNumbers);
                 LoggerFactory.getLogger(RealFinancePreview.class).info(
                         "Finance invoice recognition passed: files={}", invoiceNumbers.size());
             }
             LoggerFactory.getLogger(RealFinancePreview.class).info(
                     "Finance invoice attachment download passed: files={}", links.size());
         }
+        if (rule.has("kingdeeReadback")) {
+            document = verifyKingdeeLookups(document, rule.path("kingdeeReadback"));
+        }
         LoggerFactory.getLogger(RealFinancePreview.class).info(
                 "Finance preview passed: business={}, expenseType={}, lines={}",
                 document.businessType(), document.fields().get("expenseType"), document.lines().size());
+    }
+
+    static Models.DocumentRequest withRecognizedInvoices(Models.DocumentRequest document, Set<String> recognized) {
+        if (!(document.fields().get("invoiceNumbers") instanceof List<?> declared)) {
+            throw new IllegalArgumentException("Missing normalized invoice numbers");
+        }
+        if (!declared.isEmpty() && !Set.copyOf(declared).equals(recognized)) {
+            throw new IllegalArgumentException("Recognized invoice numbers differ from the approval");
+        }
+        var fields = new LinkedHashMap<>(document.fields());
+        fields.put("invoiceNumbers", recognized.stream().sorted().toList());
+        return new Models.DocumentRequest(document.instanceId(), document.businessType(),
+                fields, document.target(), document.lines());
     }
 
     Models.DocumentRequest verifyKingdeeLookups(Models.DocumentRequest document, JsonNode config) throws Exception {

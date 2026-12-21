@@ -72,4 +72,17 @@ class RealFinancePreviewTest {
         totalControl.put("value", 2);
         assertThrows(IllegalArgumentException.class, () -> preview.preview(approval, rule));
     }
+
+    @Test
+    void carriesRecognizedNumbersAndRejectsAConflictWithTheForm() {
+        var original = new Models.DocumentRequest("INSTANCE", Models.Business.EXPENSE,
+                java.util.Map.of("invoiceNumbers", java.util.List.of()));
+        var recognized = java.util.Set.of("00001234", "00005678");
+        var prepared = RealFinancePreview.withRecognizedInvoices(original, recognized);
+        assertEquals(java.util.List.of("00001234", "00005678"), prepared.fields().get("invoiceNumbers"));
+        assertEquals(java.util.List.of(), original.fields().get("invoiceNumbers"));
+        assertEquals(prepared.fields(), RealFinancePreview.withRecognizedInvoices(prepared, recognized).fields());
+        assertThrows(IllegalArgumentException.class,
+                () -> RealFinancePreview.withRecognizedInvoices(prepared, java.util.Set.of("00001234")));
+    }
 }
