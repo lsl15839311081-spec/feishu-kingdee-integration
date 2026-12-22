@@ -316,7 +316,12 @@ async function loadDAssetApprovals(){
     if(request!==dAssetApprovalRequest)return;
     const action=dActionText[d.action]||d.action||"字段正常";
     const lines=d.lineCount!==undefined?" · "+d.lineCount+" 行":"";
-    const stage=d.stage==="AWAITING_ERP"?"字段验证通过":(dStageText[d.stage]||d.stage||"已校验");
+    // Only requisition is mapped and field-validated here. Change/disposal
+    // previews return AWAITING_ERP with the missing Kingdee-contract reason;
+    // showing “字段验证通过” for those would overstate what was checked.
+    let stage=d.stage==="AWAITING_ERP"&&d.action==="REQUISITION"
+      ?"字段验证通过":(dStageText[d.stage]||d.stage||"已校验");
+    if(d.stage==="AWAITING_ERP"&&d.action!=="REQUISITION"&&d.reason)stage=d.reason;
     check.textContent=action+lines+" · "+stage;
     check.title=d.reason||"";
    }catch(error){
