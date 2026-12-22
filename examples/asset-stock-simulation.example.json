@@ -1,0 +1,15 @@
+{
+  "mode": "approval-as-mock-outbound",
+  "approvalCode": "E111E742-A4C4-43AB-907D-75857CE6A925",
+  "appToken": "REPLACE_WITH_SOURCE_BASE_TOKEN",
+  "tableId": "REPLACE_WITH_ASSET_MODEL_TABLE_ID",
+  "baselineAtMs": 0,
+  "initializeBaseline": false,
+  "exclusiveStockWriter": false,
+  "actionValues": {
+    "mvg5nstu-cbr0hz0hzln-0": "领用",
+    "mvg5nstu-o79yage4cu-0": "转移",
+    "mvg5nstu-66vqop7ws1x-0": "处置"
+  },
+  "assetCodeValues": {}
+}
