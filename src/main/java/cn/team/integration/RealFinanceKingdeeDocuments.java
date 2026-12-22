@@ -95,16 +95,14 @@ final class RealFinanceKingdeeDocuments {
             throw new IllegalArgumentException("Verified draft save contract and matching source required");
         }
         try {
-            api.saveKingdee(path, payload, "FINANCE:" + source);
+            Document confirmed = new RealKingdeeDocuments(api).writeAndReadback(path, payload, "FINANCE:" + source,
+                    () -> find(source, amount, lookup).orElse(null));
+            return confirmed == null ? new Result(Outcome.UNCONFIRMED, null)
+                    : new Result(Outcome.VERIFIED_AFTER_SAVE, confirmed);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return new Result(Outcome.UNCONFIRMED, null);
-        } catch (Exception uncertain) {
-            // A failed response can follow a successful write. Reconcile before permitting another attempt.
         }
-        return find(source, amount, lookup)
-                .map(document -> new Result(Outcome.VERIFIED_AFTER_SAVE, document))
-                .orElseGet(() -> new Result(Outcome.UNCONFIRMED, null));
     }
 
     static String billNumberForSource(String source) {

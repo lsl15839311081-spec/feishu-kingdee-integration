@@ -228,6 +228,18 @@ async function openApproval(record) {
   if (request !== detailRequest) return;
   el("dialog-fields").replaceChildren();
   detailFields(detail.fields, el("dialog-fields"));
+  try {
+   const mappingResponse = await fetch("/api/delivery/common/approvals/" + encodeURIComponent(record.instance_id) + "/foundation", {cache:"no-store"});
+   if (mappingResponse.ok && request === detailRequest) {
+    const mapping = await mappingResponse.json();
+    if (request !== detailRequest) return;
+    const labels = {ORGANIZATION:"组织",PERSON:"人员",DEPARTMENT:"部门"};
+    const note = document.createElement("p");
+    note.className = "note";
+    note.textContent = mapping.missing.length ? "基础数据待映射：" + mapping.missing.map(x => labels[x] || x).join("、") : "基础数据编码已匹配";
+    el("dialog-fields").prepend(note);
+   }
+  } catch {}
  } catch {
   if (request === detailRequest) el("dialog-fields").textContent = "暂时无法读取明细，请稍后重试。";
  }

@@ -76,6 +76,61 @@ public class FoundationMappings implements ApplicationRunner {
             """, String.class, type.name(), feishuId, organizationCode).stream().findFirst();
     }
 
+    /** Resolved codes are suitable for a verified target contract, never inferred from names. */
+    public record ApprovalCodes(String organizationCode, String applicantCode, String departmentCode) {
+        public Map<String,Object> fields() {
+            var result = new LinkedHashMap<String,Object>();
+            if (!organizationCode.isBlank()) result.put("kingdeeOrganizationCode", organizationCode);
+            if (!applicantCode.isBlank()) result.put("kingdeeApplicantCode", applicantCode);
+            if (!departmentCode.isBlank()) result.put("kingdeeDepartmentCode", departmentCode);
+            return result;
+        }
+
+        public List<String> missing() {
+            var missing = new ArrayList<String>();
+            if (organizationCode.isBlank()) missing.add("ORGANIZATION");
+            if (applicantCode.isBlank()) missing.add("PERSON");
+            if (departmentCode.isBlank()) missing.add("DEPARTMENT");
+            return missing;
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public ApprovalCodes resolveApproval(String userId, String openId, String targetOrganization, String departmentId) throws Exception {
+        Directory directory = current().data();
+        Set<String> ids = new LinkedHashSet<>();
+        if (userId != null && !userId.isBlank()) ids.add(userId);
+        if (openId != null && !openId.isBlank()) ids.add(openId);
+        String organization = Objects.toString(targetOrganization, "");
+        if (organization.startsWith("MOCK-")) throw new IllegalArgumentException("Test organization cannot be used in real dispatch");
+        Person person = null;
+        if (directory.mode() == Mode.VERIFIED
+                && (organization.isBlank() || directory.organization().kingdeeCode().equals(organization))) {
+            var matches = directory.people().stream().filter(p -> ids.contains(p.feishuId())).toList();
+            if (matches.size() > 1) throw new IllegalArgumentException("Conflicting Feishu applicant IDs");
+            if (!matches.isEmpty()) {
+                person = matches.getFirst();
+                if (organization.isBlank()) {
+                    organization = resolveVerified(Type.ORGANIZATION, directory.organization().feishuId(),
+                            directory.organization().kingdeeCode()).orElse("");
+                }
+            }
+        }
+        if (organization.isBlank()) return new ApprovalCodes("", "", "");
+        Set<String> applicantCodes = new LinkedHashSet<>();
+        for (String id : ids) resolveVerified(Type.PERSON, id, organization).ifPresent(applicantCodes::add);
+        if (applicantCodes.size() > 1) throw new IllegalArgumentException("Conflicting Kingdee applicant mappings");
+        String applicant = applicantCodes.stream().findFirst().orElse("");
+        String department = Objects.toString(departmentId, "");
+        if (department.isBlank() && person != null && person.kingdeeCode().equals(applicant)) {
+            String departmentCode = person.departmentCode();
+            department = directory.departments().stream().filter(d -> d.code().equals(departmentCode))
+                    .map(Department::feishuId).findFirst().orElse("");
+        }
+        return new ApprovalCodes(organization, applicant,
+                department.isBlank() ? "" : resolveVerified(Type.DEPARTMENT, department, organization).orElse(""));
+    }
+
     /** Explicit test lookup for rehearsal against the managed self-defined directory. */
     public Optional<String> resolveTest(Type type, String feishuId, String organizationCode) throws Exception {
         Directory data = current().data();

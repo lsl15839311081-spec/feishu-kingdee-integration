@@ -23,23 +23,26 @@ class RealBusinessDispatch {
     private final FinanceService finance;
     private final AssetsService assets;
     private final FeishuAssetFormAdapter assetAdapter;
+    private final FoundationMappings foundation;
     @org.springframework.beans.factory.annotation.Value("${integration.real-test.finance-ocr-executable:}")
     private String ocrExecutable = "";
 
     RealBusinessDispatch(EnterpriseApiClient api, JdbcTemplate db, ObjectMapper json,
-                         FinanceService finance, AssetsService assets, FeishuAssetFormAdapter assetAdapter) {
+                         FinanceService finance, AssetsService assets, FeishuAssetFormAdapter assetAdapter, FoundationMappings foundation) {
         this.api=api;
         this.db=db;
         this.json=json;
         this.finance=finance;
         this.assets=assets;
         this.assetAdapter=assetAdapter;
+        this.foundation=foundation;
     }
 
     record Outcome(String stage, String reason, Map<String,Object> result) {}
 
     Models.DocumentRequest financeDocument(JsonNode approval, JsonNode rules) throws Exception {
-        return new RealFinancePreview(api,finance,json,approval.path("instance_code").asText()).preview(approval,rules);
+        var document = new RealFinancePreview(api,finance,json,approval.path("instance_code").asText()).preview(approval,rules);
+        return withFoundation(document, approval, rules.path(approval.path("approval_code").asText()).path("kingdeeDraft").path("organizationCode").asText());
     }
 
     Outcome preview(JsonNode approval, Business business) throws Exception {
@@ -54,26 +57,45 @@ class RealBusinessDispatch {
                 if (!rules.has(code)) {
                     yield new Outcome("NEEDS_MAPPING", "缺少已验证的财务表单映射", Map.of());
                 }
-                var doc=new RealFinancePreview(api,finance,json,id).preview(approval,rules);
+                var doc=financeDocument(approval,rules);
                 if (doc.businessType()!=business) throw new IllegalArgumentException("Finance business mismatch");
                 yield new Outcome("AWAITING_ERP", "字段验证通过，待金蝶新增及查询接口",
-                        Map.of("business",business.name(),"lineCount",doc.lines().size(),"amount",doc.fields().get("amount")));
+                        withMappingStatus(Map.of("business",business.name(),"lineCount",doc.lines().size(),"amount",doc.fields().get("amount")), approval, rules.path(code).path("kingdeeDraft").path("organizationCode").asText()));
             }
             case ASSET -> {
                 var normalized=assetAdapter.normalize(approval,null);
                 AssetAction action=AssetAction.parse(Objects.toString(normalized.fields().get("actionType"),""));
                 if (action!=AssetAction.REQUISITION) {
                     yield new Outcome("AWAITING_ERP", "资产转移或处置需真实资产卡片及目标单据接口",
-                            Map.of("business",business.name(),"action",action.name()));
+                            withMappingStatus(Map.of("business",business.name(),"action",action.name()), approval, ""));
                 }
                 var doc=assets.mapDocument(normalized);
                 yield new Outcome("AWAITING_ERP", "资产领用字段验证通过，待资产申请单新增及回查接口",
-                        Map.of("business",business.name(),"action",action.name(),"lineCount",doc.lines().size()));
+                        withMappingStatus(Map.of("business",business.name(),"action",action.name(),"lineCount",doc.lines().size()), approval, ""));
             }
             case PROCUREMENT -> new Outcome("DELEGATED", "采购由原版采购任务处理", Map.of());
             case INVENTORY -> new Outcome("AWAITING_ERP", "待真实出入库模板及金蝶单据契约", Map.of());
             case BUDGET -> new Outcome("AWAITING_ERP", "待真实预算数据及查询接口", Map.of());
         };
+    }
+
+    private FoundationMappings.ApprovalCodes codes(JsonNode approval, String organization) throws Exception {
+        return foundation.resolveApproval(approval.path("user_id").asText(), approval.path("open_id").asText(),
+                organization, approval.path("department_id").asText());
+    }
+
+    private Map<String,Object> withMappingStatus(Map<String,Object> result, JsonNode approval, String organization) throws Exception {
+        var resolved = codes(approval, organization);
+        var details = new LinkedHashMap<>(result);
+        details.put("foundationMapping", resolved.fields());
+        details.put("missingFoundationMappings", resolved.missing());
+        return details;
+    }
+
+    private Models.DocumentRequest withFoundation(Models.DocumentRequest document, JsonNode approval, String organization) throws Exception {
+        var fields = new LinkedHashMap<>(document.fields());
+        fields.putAll(codes(approval, organization).fields());
+        return new Models.DocumentRequest(document.instanceId(), document.businessType(), fields, document.target(), document.lines());
     }
 
     private Outcome dispatchFinance(JsonNode approval, Outcome pending) throws Exception {
@@ -92,7 +114,7 @@ class RealBusinessDispatch {
         }
         var service=new RealFinancePreview(api,finance,json,id);
         service.setOcrExecutable(ocrExecutable);
-        var document=service.prepare(approval,rules);
+        var document=withFoundation(service.prepare(approval,rules), approval, organization);
         var saved=service.saveTestDraft(document,rule);
         var result=saved.document();
         db.update("""

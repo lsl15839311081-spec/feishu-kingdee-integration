@@ -37,4 +37,18 @@ class RealKingdeeDocumentsTest {
                 ()->{throw new IllegalStateException("incomplete");},r->true));
         verifyNoInteractions(api);
     }
+    @Test
+    void submissionChecksIdentityAndDoesNotRepeatCompletedOperation() throws Exception {
+        var draft=json.createObjectNode().put("id","1").put("status","DRAFT");
+        var submitted=json.createObjectNode().put("id","1").put("status","SUBMITTED");
+        var calls=new AtomicInteger();
+        RealKingdeeDocuments.Lookup lookup=()->calls.getAndIncrement()==0?draft:submitted;
+        var result=service.submitAndReadback("/v2/test/submit",Map.of(),"submit-key",lookup,
+                row->row.path("id").asText().equals("1"),row->row.path("status").asText().equals("DRAFT"),
+                row->row.path("status").asText().equals("SUBMITTED"));
+        assertEquals(submitted,result);
+        assertEquals(submitted,service.submitAndReadback("/v2/test/submit",Map.of(),"submit-key",()->submitted,
+                row->true,row->false,row->true));
+        verify(api,times(1)).saveKingdee(anyString(),any(),anyString());
+    }
 }

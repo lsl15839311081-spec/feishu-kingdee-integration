@@ -20,10 +20,11 @@ class PurchaseApprovalPoll {
     private final FeishuProcurementAdapter adapter;
     private final String template;
     private final RealKingdeeDocuments documents;
+    private final FoundationMappings foundation;
 
-    PurchaseApprovalPoll(EnterpriseApiClient api,JdbcTemplate db,ObjectMapper json,FeishuProcurementAdapter adapter, RealKingdeeDocuments documents,
+    PurchaseApprovalPoll(EnterpriseApiClient api,JdbcTemplate db,ObjectMapper json,FeishuProcurementAdapter adapter, RealKingdeeDocuments documents, FoundationMappings foundation,
             @Value("${integration.real-test.purchase-template:D5E955E3-2E7A-4202-8963-C352F45AE7F5}") String template) {
-        this.api=api;this.db=db;this.json=json;this.adapter=adapter;this.template=template;this.documents=documents;
+        this.api=api;this.db=db;this.json=json;this.adapter=adapter;this.template=template;this.documents=documents;this.foundation=foundation;
     }
 
 
@@ -69,7 +70,9 @@ class PurchaseApprovalPoll {
         if(!rule.isObject()) { finish(task,attempt,"NEEDS_MAPPING","需配置该审批的组织及物料映射",null); return; }
         try {
             var source=adapter.normalize(approval,null);
-            String org=rule.path("organization").asText();
+            var mapped=foundation.resolveApproval(approval.path("user_id").asText(), approval.path("open_id").asText(),
+                    rule.path("organization").asText(), approval.path("department_id").asText());
+            String org=mapped.organizationCode();
             if(org.isBlank()) throw new IllegalArgumentException("缺少组织映射");
             List<Map<String,Object>> lines=new ArrayList<>();
             for(Object item:(List<?>)source.fields().get("items")) {
@@ -87,7 +90,20 @@ class PurchaseApprovalPoll {
             Map<String,Object> request=new LinkedHashMap<>(Map.of("org_number",org,"billno",no,"billtype_number","pm_PurApplyBill_STD_BT_S",
                     "biztype_number","110","biztime",LocalDate.now(ZoneId.of("Asia/Shanghai")).toString(),"currency_number","CNY",
                     "comment","联调测试："+id,"billentry",lines,"trdbillno",id));
-            var mapping=Map.of("原始审批字段",source.fields(),"测试映射规则",rule,"金蝶请求",request);
+            JsonNode foundationFields=rule.path("foundationFields");
+            if (foundationFields.isObject()) {
+                var fields=mapped.fields();
+                foundationFields.fields().forEachRemaining(binding->{
+                    String key=binding.getValue().asText();
+                    Object value=fields.get(binding.getKey());
+                    if (value==null || !key.matches("[a-zA-Z][a-zA-Z0-9_]*") || request.containsKey(key)) {
+                        throw new IllegalArgumentException("Missing or conflicting verified foundation field: "+binding.getKey());
+                    }
+                    request.put(key,value);
+                });
+            }
+            var mapping=Map.of("原始审批字段",source.fields(),"测试映射规则",rule,"金蝶请求",request,
+                    "foundationMapping",mapped.fields(),"missingFoundationMappings",mapped.missing());
             String payload=json.writeValueAsString(mapping);
             db.update("UPDATE sync_task SET request_payload=? WHERE id=?",payload,task);
             var headers=api.kingdeeHeaders();

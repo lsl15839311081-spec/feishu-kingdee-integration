@@ -30,3 +30,11 @@
 - Java 业务模块使用 FoundationMappings.resolveVerified(Type, feishuId, organizationCode) 查询启用的真实映射，返回 Optional<String>。模拟流程可显式调用 resolveTest。
 - HTTP 查询 GET /api/delivery/foundation/resolve?type=PERSON&feishuId=MOCK-FS-USER-001&organizationCode=MOCK-KD-ORG-001&test=true。默认 test=false，仅查询已启用映射。当前真实采购、财务和资产建单仍使用各自已验证的契约，接入公共查询时需传入实际组织和飞书 ID。
 - GET /api/delivery/foundation 获取目录和 revision；PUT 同一地址提交 {"revision":当前版本,"data":完整目录} 实现整体替换。
+
+## 真实业务统一编码查询
+
+采购、报销、支付和固定资产公共分发复用 FoundationMappings.resolveApproval。该方法按飞书 user_id/open_id 查已启用的人员映射，按明确目标组织或已核实人员所属组织限定范围。部门优先使用明确的飞书 department_id，缺失时可使用已核实目录中的人员所属部门。TEST 数据不会用于真实建单；同名人员不会自动匹配。
+
+返回字段 kingdeeOrganizationCode、kingdeeApplicantCode、kingdeeDepartmentCode，以及缺失类型。财务的 kingdeeDraft.headerFields 可通过已核实的 JSON Pointer 绑定这些字段；采购按实例配置 foundationFields，将这些字段绑定到已核实的金蝶请求字段名。缺少绑定必需的编码时停止写入。固定资产预览返回映射状态，待实际资产写入契约确定后使用同一编码服务。资产使用部门和责任人属于单据明细，须按已核实的控件 ID 单独解析，再调用 resolveVerified。
+
+金蝶真实查询仍使用 EnterpriseApiClient.queryKingdee；保存及回查使用 RealKingdeeDocuments.saveAndReadback，财务使用相同的一次写入及回查方法。submitAndReadback 提供已有单据的身份、提交状态判断、单次提交及回查。调用方必须先核实真实提交接口路径、字段及状态；当前未启用真实财务和资产自动提交。调用方应继续使用已有任务幂等键、日志和重试机制。

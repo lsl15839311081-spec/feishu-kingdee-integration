@@ -18,6 +18,7 @@ class FoundationMappingsTest {
     void seedReplaceValidateAndKeepUnrelatedMappings() throws Exception {
         var previous = mappings.current();
         assertEquals(3, previous.data().people().size());
+        assertEquals(3, mappings.resolveApproval("MOCK-FS-USER-001", "", "", "").missing().size());
         String org = previous.data().organization().kingdeeCode();
         assertEquals("MOCK-KD-EMP-001", mappings.resolveTest(FoundationMappings.Type.PERSON, "MOCK-FS-USER-001", org).orElseThrow());
         assertTrue(mappings.resolveVerified(FoundationMappings.Type.PERSON, "MOCK-FS-USER-001", org).isEmpty());
@@ -32,6 +33,8 @@ class FoundationMappingsTest {
         assertEquals(previous, mappings.current());
         var next = mappings.replace(new FoundationMappings.Snapshot(previous.revision(), directory));
         assertEquals(previous.revision() + 1, next.revision());
+        assertEquals(new FoundationMappings.ApprovalCodes("erp-org", "real-employee", "erp-dept"),
+                mappings.resolveApproval("", "real-user", "", ""));
         assertEquals("real-employee", mappings.resolveVerified(FoundationMappings.Type.PERSON, "real-user", "erp-org").orElseThrow());
         assertTrue(mappings.resolveTest(FoundationMappings.Type.PERSON, "MOCK-FS-USER-001", org).isEmpty());
         assertEquals("other-code", mappings.resolveVerified(FoundationMappings.Type.PERSON, "unrelated", "other-org").orElseThrow());

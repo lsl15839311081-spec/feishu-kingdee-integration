@@ -16,19 +16,30 @@ class CommonDeliveryApi {
     private final EnterpriseApiClient api;
     private final RealBusinessDispatch dispatch;
     private final org.springframework.jdbc.core.JdbcTemplate db;
+    private final FoundationMappings foundation;
 
     CommonDeliveryApi(RealMasterData master, RealApprovalCapture capture, EnterpriseApiClient api,
-                      RealBusinessDispatch dispatch, org.springframework.jdbc.core.JdbcTemplate db) {
+                      RealBusinessDispatch dispatch, org.springframework.jdbc.core.JdbcTemplate db, FoundationMappings foundation) {
         this.master = master;
         this.capture = capture;
         this.api = api;
         this.dispatch = dispatch;
         this.db = db;
+        this.foundation = foundation;
     }
     @GetMapping("/materials") List<Map<String,Object>> materials(){return master.materials();}
     @PostMapping("/materials/refresh") Map<String,Object> syncMaterials() throws Exception{return master.syncMaterials();}
     @GetMapping("/approvals") List<Map<String,Object>> approvals(){return capture.records();}
     @GetMapping("/approvals/{instanceId}") Map<String,Object> detail(@PathVariable String instanceId) throws Exception{return capture.detail(instanceId);}
+    @GetMapping("/approvals/{instanceId}/foundation")
+    Map<String,Object> approvalFoundation(@PathVariable String instanceId) throws Exception {
+        var rows=db.queryForList("SELECT raw_payload FROM approval_record WHERE instance_id=?",String.class,instanceId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Approval not found");
+        var raw=new com.fasterxml.jackson.databind.ObjectMapper().readTree(rows.getFirst());
+        var resolved=foundation.resolveApproval(raw.path("user_id").asText(),raw.path("open_id").asText(),"",
+                raw.path("department_id").asText());
+        return Map.of("fields",resolved.fields(),"missing",resolved.missing());
+    }
     /** Read the real approval and validate normalization only. No documents are saved. */
     @GetMapping("/approvals/{instanceId}/preview")
     Map<String, Object> preview(@PathVariable String instanceId) throws Exception {
