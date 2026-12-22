@@ -18,8 +18,8 @@ class DModuleMarkupTest {
 
         assertThat(html).contains(
                 "<section class=\"panel records d-module-panel\" data-view=\"ASSET\" hidden>",
-                "<details class=\"technical-details\" data-view=\"ASSET\" hidden>",
-                "<section class=\"panel records d-module-panel\" data-view=\"BUDGET\" hidden>");
+                "<details class=\"technical-details\" data-view=\"ASSET\" data-mock-panel hidden>",
+                "<section class=\"panel records d-module-panel\" data-view=\"BUDGET\" data-mock-panel hidden>");
 
         Matcher dPanels = Pattern.compile(
                 "<(?:section|details) class=\"[^\"]*(?:d-module-panel|technical-details)\"[^>]*>")

@@ -136,7 +136,7 @@ function switchModule(module) {
   button.classList.toggle("active", active);
   button.setAttribute("aria-pressed", active);
  });
- document.querySelectorAll("[data-view]").forEach(section => section.hidden = section.dataset.view !== module);
+ document.querySelectorAll("[data-view]").forEach(section => section.hidden = section.hasAttribute("data-mock-panel") || section.dataset.view !== module);
  el("module-title").textContent = modules[module][0];
  el("module-note").textContent = modules[module][1];
  el("common-panel").hidden = module === "PROCUREMENT";
