@@ -71,30 +71,30 @@ public class FeishuAssetFormAdapter {
         Map<String,JsonNode> controls = controls(form);
         Map<String,Object> fields = new LinkedHashMap<>();
         fields.put("approvalCode", template);
-        fields.put("actionType", required(controls.get(APPLICATION_TYPE), "Application type"));
-        copy(controls, fields, NECESSITY, "necessity");
-        copy(controls, fields, CHANGE_REASON, "changeReason");
-        copy(controls, fields, TRANSFER_IN_DEPARTMENT, "transferInDepartment");
-        copy(controls, fields, NEW_RESPONSIBLE_PERSON, "newResponsiblePerson");
-        copy(controls, fields, STORAGE_LOCATION, "storageLocation");
-        copy(controls, fields, RELATED_APPROVAL, "relatedApprovalRequired");
+        fields.put("actionType", required(find(controls, APPLICATION_TYPE, "申请类型"), "Application type"));
+        copy(controls, fields, NECESSITY, "necessity", "必要性说明");
+        copy(controls, fields, CHANGE_REASON, "changeReason", "变更原因");
+        copy(controls, fields, TRANSFER_IN_DEPARTMENT, "transferInDepartment", "转入部门");
+        copy(controls, fields, NEW_RESPONSIBLE_PERSON, "newResponsiblePerson", "新责任人");
+        copy(controls, fields, STORAGE_LOCATION, "storageLocation", "存放地点");
+        copy(controls, fields, RELATED_APPROVAL, "relatedApprovalRequired", "是否需要相关人员审批");
 
-        JsonNode rows = controls.get(DETAILS);
+        JsonNode rows = find(controls, DETAILS, "明细");
         if (rows == null || !rows.isArray() || rows.isEmpty())
             throw new IllegalArgumentException("Asset details are required");
         List<Map<String,Object>> assets = new ArrayList<>();
         for (JsonNode row : rows) {
             Map<String,JsonNode> cells = controls(row);
             Map<String,Object> asset = new LinkedHashMap<>();
-            copy(cells, asset, ASSET_CODE, "assetCode");
-            copy(cells, asset, ASSET_NAME, "assetName");
-            copy(cells, asset, MODEL, "model");
-            copy(cells, asset, MODEL_REMARK, "modelRemark");
-            copy(cells, asset, QUANTITY, "quantity");
-            copy(cells, asset, EXPECTED_USE_TIME, "expectedUseTime");
-            copy(cells, asset, USE_DEPARTMENT, "useDepartment");
-            copy(cells, asset, RESPONSIBLE_PERSON, "responsiblePerson");
-            copy(cells, asset, REMARK, "remark");
+            copy(cells, asset, ASSET_CODE, "assetCode", "资产编码");
+            copy(cells, asset, ASSET_NAME, "assetName", "资产名称");
+            copy(cells, asset, MODEL, "model", "型号");
+            copy(cells, asset, MODEL_REMARK, "modelRemark", "备注(型号)");
+            copy(cells, asset, QUANTITY, "quantity", "本次申请数量", "数量");
+            copy(cells, asset, EXPECTED_USE_TIME, "expectedUseTime", "预计使用时间");
+            copy(cells, asset, USE_DEPARTMENT, "useDepartment", "使用部门");
+            copy(cells, asset, RESPONSIBLE_PERSON, "responsiblePerson", "责任人");
+            copy(cells, asset, REMARK, "remark", "备注");
             assets.add(asset);
         }
         fields.put("assets", assets);
@@ -105,16 +105,42 @@ public class FeishuAssetFormAdapter {
         if (list == null || !list.isArray())
             throw new IllegalArgumentException("Expected an array of form controls");
         Map<String,JsonNode> result = new LinkedHashMap<>();
+        Map<String,JsonNode> byLabel = new LinkedHashMap<>();
+        Map<String,Integer> labelCounts = new LinkedHashMap<>();
         for (JsonNode control : list) {
             String id = required(control.path("id"), "Control id");
             if (result.putIfAbsent(id, control.path("value")) != null)
                 throw new IllegalArgumentException("Duplicate control id");
+            String label = label(control.path("name").asText(""));
+            if (!label.isEmpty()) {
+                byLabel.putIfAbsent(label, control.path("value"));
+                labelCounts.merge(label, 1, Integer::sum);
+            }
+        }
+        for (Map.Entry<String,JsonNode> entry : byLabel.entrySet()) {
+            if (labelCounts.get(entry.getKey()) == 1) result.put("name:" + entry.getKey(), entry.getValue());
         }
         return result;
     }
 
-    private void copy(Map<String,JsonNode> source, Map<String,Object> target, String id, String key) {
-        JsonNode value = source.get(id);
+    private static JsonNode find(Map<String,JsonNode> controls, String id, String... labels) {
+        JsonNode byId = controls.get(id);
+        if (byId != null) return byId;
+        for (String alias : labels) {
+            JsonNode byLabel = controls.get("name:" + label(alias));
+            if (byLabel != null) return byLabel;
+        }
+        return null;
+    }
+
+    private static String label(String value) {
+        return value == null ? "" : value.trim()
+                .replace('（', '(').replace('）', ')')
+                .replaceAll("[:：]+$", "").trim();
+    }
+
+    private void copy(Map<String,JsonNode> source, Map<String,Object> target, String id, String key, String... labels) {
+        JsonNode value = find(source, id, labels);
         if (value != null && !value.isMissingNode() && !value.isNull())
             target.put(key, json.convertValue(value, Object.class));
     }
