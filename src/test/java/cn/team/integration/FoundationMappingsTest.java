@@ -1,0 +1,42 @@
+package cn.team.integration;
+
+import java.util.ConcurrentModificationException;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:foundation;MODE=MySQL;DB_CLOSE_DELAY=-1")
+class FoundationMappingsTest {
+    @Autowired FoundationMappings mappings;
+    @Autowired JdbcTemplate db;
+
+    @Test
+    void seedReplaceValidateAndKeepUnrelatedMappings() throws Exception {
+        var previous = mappings.current();
+        assertEquals(3, previous.data().people().size());
+        String org = previous.data().organization().kingdeeCode();
+        assertEquals("MOCK-KD-EMP-001", mappings.resolveTest(FoundationMappings.Type.PERSON, "MOCK-FS-USER-001", org).orElseThrow());
+        assertTrue(mappings.resolveVerified(FoundationMappings.Type.PERSON, "MOCK-FS-USER-001", org).isEmpty());
+        db.update("INSERT INTO organization_mapping(mapping_type,feishu_id,kingdee_organization_code,kingdee_code,enabled) VALUES('PERSON','unrelated','other-org','other-code',TRUE)");
+        var person = new FoundationMappings.Person("Test name", "E1", "D1", "real-user", "real-employee");
+        var directory = new FoundationMappings.Directory(FoundationMappings.Mode.VERIFIED,
+                new FoundationMappings.Organization("Test organization", "real-org", "erp-org"),
+                List.of(new FoundationMappings.Department("Test department", "D1", "real-dept", "erp-dept")),
+                List.of(person));
+        var invalid = new FoundationMappings.Directory(directory.mode(), directory.organization(), List.of(), directory.people());
+        assertThrows(IllegalArgumentException.class, () -> mappings.replace(new FoundationMappings.Snapshot(previous.revision(), invalid)));
+        assertEquals(previous, mappings.current());
+        var next = mappings.replace(new FoundationMappings.Snapshot(previous.revision(), directory));
+        assertEquals(previous.revision() + 1, next.revision());
+        assertEquals("real-employee", mappings.resolveVerified(FoundationMappings.Type.PERSON, "real-user", "erp-org").orElseThrow());
+        assertTrue(mappings.resolveTest(FoundationMappings.Type.PERSON, "MOCK-FS-USER-001", org).isEmpty());
+        assertEquals("other-code", mappings.resolveVerified(FoundationMappings.Type.PERSON, "unrelated", "other-org").orElseThrow());
+        assertThrows(ConcurrentModificationException.class, () -> mappings.replace(previous));
+        assertEquals(next, mappings.current());
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM audit_log WHERE target_type='FOUNDATION_DIRECTORY'", Integer.class));
+    }
+}

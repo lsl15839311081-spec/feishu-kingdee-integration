@@ -1,0 +1,13 @@
+{
+  "mode": "TEST",
+  "organization": {"name":"联通项目测试组织","feishuId":"MOCK-FS-ORG-001","kingdeeCode":"MOCK-KD-ORG-001"},
+  "departments": [
+    {"name":"综合管理部","code":"DEPT001","feishuId":"MOCK-FS-DEPT-001","kingdeeCode":"MOCK-KD-DEPT-001"},
+    {"name":"财务部","code":"DEPT002","feishuId":"MOCK-FS-DEPT-002","kingdeeCode":"MOCK-KD-DEPT-002"}
+  ],
+  "people": [
+    {"name":"文晓晨","employeeNo":"EMP001","departmentCode":"DEPT001","feishuId":"MOCK-FS-USER-001","kingdeeCode":"MOCK-KD-EMP-001"},
+    {"name":"陆明远","employeeNo":"EMP002","departmentCode":"DEPT001","feishuId":"MOCK-FS-USER-002","kingdeeCode":"MOCK-KD-EMP-002"},
+    {"name":"周雨桐","employeeNo":"EMP003","departmentCode":"DEPT002","feishuId":"MOCK-FS-USER-003","kingdeeCode":"MOCK-KD-EMP-003"}
+  ]
+}

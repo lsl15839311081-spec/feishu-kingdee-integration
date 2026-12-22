@@ -154,3 +154,10 @@ CREATE TABLE IF NOT EXISTS integration_material_catalog (
     synced_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (organization_code, material_code)
 );
+
+CREATE TABLE IF NOT EXISTS foundation_directory (
+    id INT PRIMARY KEY,
+    revision BIGINT NOT NULL,
+    payload LONGTEXT NOT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

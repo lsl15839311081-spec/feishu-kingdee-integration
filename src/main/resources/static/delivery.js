@@ -109,7 +109,8 @@ const modules = {
  PAYMENT: ["支付申请", "查看支付审批及办理进度"],
  ASSET: ["固定资产", "资产卡片、审批字段校验与可见范围"],
  INVENTORY: ["物料与库存", "查看金蝶物料目录及库存业务"],
- BUDGET: ["预算管理", "预算余额查询、校验与飞书同步"]
+ BUDGET: ["预算管理", "预算余额查询、校验与飞书同步"],
+ FOUNDATION: ["基础数据管理", "统一维护组织、部门和人员编码映射"]
 };
 const templateNames = {
  "D5E955E3-2E7A-4202-8963-C352F45AE7F5": "采购申请",
@@ -139,7 +140,9 @@ function switchModule(module) {
  document.querySelectorAll("[data-view]").forEach(section => section.hidden = section.dataset.view !== module);
  el("module-title").textContent = modules[module][0];
  el("module-note").textContent = modules[module][1];
- el("common-panel").hidden = module === "PROCUREMENT";
+ el("common-panel").hidden = module === "PROCUREMENT" || module === "FOUNDATION";
+ document.querySelector(".module-status").hidden = module === "FOUNDATION";
+ if (module === "FOUNDATION") loadFoundation();
  el("common-result").textContent = "";
  renderCommonApprovals();
  renderModuleStatus();
