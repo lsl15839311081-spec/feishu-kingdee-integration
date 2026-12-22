@@ -36,4 +36,18 @@ class DModuleMarkupTest {
         assertThat(budgetPanels).isEqualTo(2);
         assertThat(html).contains("id=\"d-asset-visible-dept\"", "id=\"d-budget-check\"");
     }
+
+    @Test
+    void onlyRequisitionPreviewCanClaimFieldValidation() throws Exception {
+        String js;
+        try (var stream = getClass().getResourceAsStream("/static/delivery.js")) {
+            assertThat(stream).isNotNull();
+            js = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+
+        assertThat(js)
+                .contains("d.stage===\"AWAITING_ERP\"&&d.action===\"REQUISITION\"")
+                .contains("if(d.stage===\"AWAITING_ERP\"&&d.action!==\"REQUISITION\"&&d.reason)stage=d.reason;")
+                .doesNotContain("d.stage===\"AWAITING_ERP\"?\"字段验证通过\"");
+    }
 }
