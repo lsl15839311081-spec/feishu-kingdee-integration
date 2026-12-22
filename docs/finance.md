@@ -145,3 +145,5 @@
 同时保留 `kingdeeReadback.expenseItems`、`kingdeeReadback.documents`，并仅在单次联调启动时传入 `--integration.real-test.finance-save-draft=true`。程序限制目标为金蝶测试域名，限制为配置的单笔 1 元人民币会议／培训审批，保存前后回查并核对来源。保存配置留在测试环境。内置测试面板的暂存与回查已经验证，项目测试应用使用真实飞书样单的完整运行需要单独验证。
 
 要从审批采集触发暂存，在测试环境的凭据目录配置 `finance-preview.json`，并给应用增加 `--integration.real-test.finance-auto-save-draft=true`。采集到已通过的费用报销审批后，程序对配置允许的会议／培训样单执行同一套校验、暂存和回查。手动刷新与定时采集共用该流程。交付页的「核对金额」继续执行只读回查。
+
+合入公共分发服务后，finance-auto-save-draft 开关与单笔配置 dispatchEnabled 均由 RealBusinessDispatch 处理，避免审批接收服务重复触发写入。需同时配置 allowedInstance、organizationCode、formId、已核实的费用项目映射、建单及查单契约。测试默认关闭自动写入，回查与支付字段校验支持只读使用。
