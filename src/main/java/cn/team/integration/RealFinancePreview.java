@@ -31,7 +31,7 @@ class RealFinancePreview implements ApplicationRunner {
     private final ObjectMapper json;
     private final String instanceId;
     @Value("${integration.real-test.finance-ocr-executable:}")
-    private String ocrExecutable;
+    private String ocrExecutable = "";
 
     RealFinancePreview(EnterpriseApiClient api, FinanceService finance, ObjectMapper json,
                        @Value("${integration.real-test.finance-instance:}") String instanceId) {
@@ -51,6 +51,17 @@ class RealFinancePreview implements ApplicationRunner {
             throw new IllegalArgumentException("Configure finance-preview.json");
         }
         JsonNode approval = api.readApproval(instanceId);
+        var document = prepare(approval, rules);
+        JsonNode rule = rules.path(approval.path("approval_code").asText());
+        if (List.of("true").equals(args.getOptionValues("integration.real-test.finance-save-draft"))) {
+            saveTestDraft(document, rule);
+        }
+        LoggerFactory.getLogger(RealFinancePreview.class).info(
+                "Finance preview passed: business={}, expenseType={}, lines={}",
+                document.businessType(), document.fields().get("expenseType"), document.lines().size());
+    }
+
+    Models.DocumentRequest prepare(JsonNode approval, JsonNode rules) throws Exception {
         var document = preview(approval, rules);
         JsonNode rule = rules.path(approval.path("approval_code").asText());
         if (rule.has("invoiceAttachmentControlIds")) {
@@ -90,15 +101,14 @@ class RealFinancePreview implements ApplicationRunner {
         if (rule.has("kingdeeReadback")) {
             document = verifyKingdeeLookups(document, rule.path("kingdeeReadback"));
         }
-        if (List.of("true").equals(args.getOptionValues("integration.real-test.finance-save-draft"))) {
-            saveTestDraft(document, rule);
-        }
-        LoggerFactory.getLogger(RealFinancePreview.class).info(
-                "Finance preview passed: business={}, expenseType={}, lines={}",
-                document.businessType(), document.fields().get("expenseType"), document.lines().size());
+        return document;
     }
 
-    private void saveTestDraft(Models.DocumentRequest document, JsonNode rule) throws Exception {
+    void setOcrExecutable(String executable) {
+        this.ocrExecutable = executable;
+    }
+
+    RealFinanceKingdeeDocuments.Result saveTestDraft(Models.DocumentRequest document, JsonNode rule) throws Exception {
         JsonNode config = rule.path("kingdeeDraft");
         if (!api.pointsToKingdeeTestAccount() || !document.instanceId().equals(config.path("allowedInstance").asText())
                 || !"MEETING_TRAINING".equals(document.fields().get("expenseType"))) {
@@ -126,6 +136,7 @@ class RealFinancePreview implements ApplicationRunner {
         }
         LoggerFactory.getLogger(RealFinancePreview.class).info("Finance test draft result: {}",
                 result.outcome());
+        return result;
     }
 
     static Models.DocumentRequest withRecognizedInvoices(Models.DocumentRequest document, Set<String> recognized) {

@@ -23,6 +23,8 @@ class RealBusinessDispatch {
     private final FinanceService finance;
     private final AssetsService assets;
     private final FeishuAssetFormAdapter assetAdapter;
+    @org.springframework.beans.factory.annotation.Value("${integration.real-test.finance-ocr-executable:}")
+    private String ocrExecutable = "";
 
     RealBusinessDispatch(EnterpriseApiClient api, JdbcTemplate db, ObjectMapper json,
                          FinanceService finance, AssetsService assets, FeishuAssetFormAdapter assetAdapter) {
@@ -74,6 +76,36 @@ class RealBusinessDispatch {
         };
     }
 
+    private Outcome dispatchFinance(JsonNode approval, Outcome pending) throws Exception {
+        String id=approval.path("instance_code").asText();
+        JsonNode rules=api.config("finance-preview.json");
+        JsonNode rule=rules.path(approval.path("approval_code").asText());
+        JsonNode draft=rule.path("kingdeeDraft");
+        if (!draft.path("dispatchEnabled").asBoolean(false) || !id.equals(draft.path("allowedInstance").asText())) {
+            return pending;
+        }
+        String organization=draft.path("organizationCode").asText();
+        String formId=draft.path("formId").asText();
+        if (organization.isBlank() || formId.isBlank() || !draft.path("draftOnlyConfirmed").asBoolean(false)
+                || !draft.path("uniqueSourceConfirmed").asBoolean(false)) {
+            return new Outcome("AWAITING_ERP", "待确认金蝶建单契约、组织和单据类型", pending.result());
+        }
+        var service=new RealFinancePreview(api,finance,json,id);
+        service.setOcrExecutable(ocrExecutable);
+        var document=service.prepare(approval,rules);
+        var saved=service.saveTestDraft(document,rule);
+        var result=saved.document();
+        db.update("""
+            INSERT INTO document_relation(instance_id,kingdee_organization_code,kingdee_form_id,document_no,document_status)
+            VALUES(?,?,?,?,?)
+            ON DUPLICATE KEY UPDATE document_status=VALUES(document_status),updated_at=CURRENT_TIMESTAMP
+            """,id,organization,formId,result.number(),result.status());
+        var details=new LinkedHashMap<>(pending.result());
+        details.put("documentNo",result.number());
+        details.put("documentStatus",result.status());
+        return new Outcome("VERIFIED","金蝶暂存单已回查核对",details);
+    }
+
     @Transactional
     public void dispatch(JsonNode approval, Business business) throws Exception {
         // The existing purchase worker owns the real write path and its task journal.
@@ -82,6 +114,9 @@ class RealBusinessDispatch {
         Outcome outcome;
         try {
             outcome=preview(approval,business);
+            if ((business==Business.EXPENSE || business==Business.PAYMENT) && "AWAITING_ERP".equals(outcome.stage())) {
+                outcome=dispatchFinance(approval, outcome);
+            }
         } catch (IllegalArgumentException ex) {
             outcome=new Outcome("NEEDS_MAPPING","审批字段无法完成业务校验",Map.of());
         } catch (Exception ex) {

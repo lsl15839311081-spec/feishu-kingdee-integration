@@ -277,9 +277,7 @@ function loadDModule(){
  if(activeModule==="ASSET"){
   loadDAssetCards();
   loadDAssetApprovals();
-  loadDAssetVisible();
- } else if(activeModule==="BUDGET"){
-  loadDBudgets();
+
  }
 }
 let dAssetApprovalRequest=0;
