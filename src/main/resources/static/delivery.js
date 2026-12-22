@@ -143,6 +143,7 @@ function switchModule(module) {
  el("common-panel").hidden = module === "PROCUREMENT" || module === "FOUNDATION";
  document.querySelector(".module-status").hidden = module === "FOUNDATION";
  if (module === "FOUNDATION") loadFoundation();
+ loadFoundationTests(module);
  el("common-result").textContent = "";
  renderCommonApprovals();
  renderModuleStatus();

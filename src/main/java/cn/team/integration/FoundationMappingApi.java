@@ -24,6 +24,11 @@ class FoundationMappingApi {
         return mappings.replace(snapshot);
     }
 
+    @GetMapping("/tests")
+    FoundationMappings.TestReport tests() throws Exception {
+        return mappings.testReport();
+    }
+
     @GetMapping("/resolve")
     Map<String, Object> resolve(@RequestParam FoundationMappings.Type type,
             @RequestParam String feishuId, @RequestParam String organizationCode,

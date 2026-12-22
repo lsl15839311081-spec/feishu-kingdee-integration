@@ -38,3 +38,7 @@
 返回字段 kingdeeOrganizationCode、kingdeeApplicantCode、kingdeeDepartmentCode，以及缺失类型。财务的 kingdeeDraft.headerFields 可通过已核实的 JSON Pointer 绑定这些字段；采购按实例配置 foundationFields，将这些字段绑定到已核实的金蝶请求字段名。缺少绑定必需的编码时停止写入。固定资产预览返回映射状态，待实际资产写入契约确定后使用同一编码服务。资产使用部门和责任人属于单据明细，须按已核实的控件 ID 单独解析，再调用 resolveVerified。
 
 金蝶真实查询仍使用 EnterpriseApiClient.queryKingdee；保存及回查使用 RealKingdeeDocuments.saveAndReadback，财务使用相同的一次写入及回查方法。submitAndReadback 提供已有单据的身份、提交状态判断、单次提交及回查。调用方必须先核实真实提交接口路径、字段及状态；当前未启用真实财务和资产自动提交。调用方应继续使用已有任务幂等键、日志和重试机制。
+
+## 自定义目录自动映射测试
+
+在基础数据管理或采购、费用报销、支付、固定资产页面点击「重新测试」，使用保存的 TEST 目录中的每名人员，按真实业务使用的同一组织与部门解析逻辑查询公共映射表中的禁用测试记录。系统显示飞书源 ID、金蝶目标编码、匹配结果和目录版本。四个业务按每名人员分别展示，默认 12 条映射测试。模拟测试仅查询数据库，不进入真实建单、审批事件或业务同步记录。导入 VERIFIED 数据后停止模拟测试。

@@ -97,28 +97,44 @@ public class FoundationMappings implements ApplicationRunner {
 
     @Transactional(readOnly = true)
     public ApprovalCodes resolveApproval(String userId, String openId, String targetOrganization, String departmentId) throws Exception {
+        if (Objects.toString(targetOrganization, "").startsWith("MOCK-")) {
+            throw new IllegalArgumentException("Test organization cannot be used in real dispatch");
+        }
+        return resolveApproval(current().data(), Mode.VERIFIED, userId, openId, targetOrganization, departmentId);
+    }
+
+    @Transactional(readOnly = true)
+    public ApprovalCodes resolveTestApproval(String userId, String openId, String targetOrganization, String departmentId) throws Exception {
         Directory directory = current().data();
+        if (directory.mode() != Mode.TEST) return new ApprovalCodes("", "", "");
+        return resolveApproval(directory, Mode.TEST, userId, openId, targetOrganization, departmentId);
+    }
+
+    private ApprovalCodes resolveApproval(Directory directory, Mode mode, String userId, String openId,
+                                            String targetOrganization, String departmentId) {
         Set<String> ids = new LinkedHashSet<>();
         if (userId != null && !userId.isBlank()) ids.add(userId);
         if (openId != null && !openId.isBlank()) ids.add(openId);
         String organization = Objects.toString(targetOrganization, "");
-        if (organization.startsWith("MOCK-")) throw new IllegalArgumentException("Test organization cannot be used in real dispatch");
+        if (mode == Mode.TEST && !organization.isBlank() && !directory.organization().kingdeeCode().equals(organization)) {
+            return new ApprovalCodes("", "", "");
+        }
         Person person = null;
-        if (directory.mode() == Mode.VERIFIED
+        if (directory.mode() == mode
                 && (organization.isBlank() || directory.organization().kingdeeCode().equals(organization))) {
             var matches = directory.people().stream().filter(p -> ids.contains(p.feishuId())).toList();
             if (matches.size() > 1) throw new IllegalArgumentException("Conflicting Feishu applicant IDs");
             if (!matches.isEmpty()) {
                 person = matches.getFirst();
                 if (organization.isBlank()) {
-                    organization = resolveVerified(Type.ORGANIZATION, directory.organization().feishuId(),
+                    organization = lookup(directory, mode, Type.ORGANIZATION, directory.organization().feishuId(),
                             directory.organization().kingdeeCode()).orElse("");
                 }
             }
         }
         if (organization.isBlank()) return new ApprovalCodes("", "", "");
         Set<String> applicantCodes = new LinkedHashSet<>();
-        for (String id : ids) resolveVerified(Type.PERSON, id, organization).ifPresent(applicantCodes::add);
+        for (String id : ids) lookup(directory, mode, Type.PERSON, id, organization).ifPresent(applicantCodes::add);
         if (applicantCodes.size() > 1) throw new IllegalArgumentException("Conflicting Kingdee applicant mappings");
         String applicant = applicantCodes.stream().findFirst().orElse("");
         String department = Objects.toString(departmentId, "");
@@ -128,16 +144,55 @@ public class FoundationMappings implements ApplicationRunner {
                     .map(Department::feishuId).findFirst().orElse("");
         }
         return new ApprovalCodes(organization, applicant,
-                department.isBlank() ? "" : resolveVerified(Type.DEPARTMENT, department, organization).orElse(""));
+                department.isBlank() ? "" : lookup(directory, mode, Type.DEPARTMENT, department, organization).orElse(""));
+    }
+
+    private Optional<String> lookup(Directory directory, Mode mode, Type type, String feishuId, String organizationCode) {
+        if (mode == Mode.VERIFIED) return resolveVerified(type, feishuId, organizationCode);
+        if (directory.mode() != Mode.TEST) return Optional.empty();
+        return mappings(directory).stream()
+                .filter(m -> m.type() == type && m.feishuId().equals(feishuId) && m.organizationCode().equals(organizationCode))
+                .map(Mapping::kingdeeCode)
+                .filter(code -> db.queryForObject("""
+                        SELECT COUNT(*) FROM organization_mapping WHERE mapping_type=? AND feishu_id=?
+                        AND kingdee_organization_code=? AND kingdee_code=? AND enabled=FALSE
+                        """, Integer.class, type.name(), feishuId, organizationCode, code) == 1)
+                .findFirst();
+    }
+
+    public record TestResult(Models.Business business, String employeeName, String employeeNo, String departmentName,
+                             String feishuOrganizationId, String feishuUserId, String feishuDepartmentId,
+                             ApprovalCodes codes, List<String> missing, boolean passed) {}
+    public record TestReport(long revision, Mode mode, List<TestResult> results) {}
+
+    /** Each module's applicant mapping is exercised against the current saved test directory. */
+    @Transactional(readOnly = true)
+    public TestReport testReport() throws Exception {
+        Snapshot snapshot = current();
+        Directory directory = snapshot.data();
+        if (directory.mode() != Mode.TEST) return new TestReport(snapshot.revision(), directory.mode(), List.of());
+        var results = new ArrayList<TestResult>();
+        for (var business : List.of(Models.Business.PROCUREMENT, Models.Business.EXPENSE, Models.Business.PAYMENT, Models.Business.ASSET)) {
+            for (Person person : directory.people()) {
+                Department department = directory.departments().stream()
+                        .filter(d -> d.code().equals(person.departmentCode())).findFirst().orElseThrow();
+                // Use only the source user ID, so organization and department are matched automatically.
+                var codes = resolveApproval(directory, Mode.TEST, person.feishuId(), "", "", "");
+                boolean passed = codes.missing().isEmpty()
+                        && codes.organizationCode().equals(directory.organization().kingdeeCode())
+                        && codes.applicantCode().equals(person.kingdeeCode())
+                        && codes.departmentCode().equals(department.kingdeeCode());
+                results.add(new TestResult(business, person.name(), person.employeeNo(), department.name(),
+                        directory.organization().feishuId(), person.feishuId(), department.feishuId(),
+                        codes, codes.missing(), passed));
+            }
+        }
+        return new TestReport(snapshot.revision(), directory.mode(), List.copyOf(results));
     }
 
     /** Explicit test lookup for rehearsal against the managed self-defined directory. */
     public Optional<String> resolveTest(Type type, String feishuId, String organizationCode) throws Exception {
-        Directory data = current().data();
-        if (data.mode() != Mode.TEST) return Optional.empty();
-        return mappings(data).stream()
-                .filter(m -> m.type() == type && m.feishuId().equals(feishuId) && m.organizationCode().equals(organizationCode))
-                .map(Mapping::kingdeeCode).findFirst();
+        return lookup(current().data(), Mode.TEST, type, feishuId, organizationCode);
     }
 
     private Snapshot read(boolean lock) throws Exception {
