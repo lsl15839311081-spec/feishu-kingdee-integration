@@ -38,7 +38,8 @@ class RealAssetCardLookupTest {
         Map<String,Object> filtered = lookup.list("ryhk.test", "联调测试");
 
         verify(client, times(2)).queryKingdee(eq(RealAssetCardLookup.GET_LIST_PATH),
-                eq(Map.of("data", Map.of("org_number", "ryhk.test"))));
+                eq(Map.of("pageNo", 1, "pageSize", 100,
+                        "data", Map.of("org_number", "ryhk.test"))));
         assertThat(all.get("totalCount")).isEqualTo(2L);
         assertThat(all.get("returnedCount")).isEqualTo(2);
         assertThat(all.get("mock")).isEqualTo(false);

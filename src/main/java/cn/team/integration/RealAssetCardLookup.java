@@ -44,8 +44,11 @@ class RealAssetCardLookup {
         String org = organizationCode.trim();
         if (!org.matches("[A-Za-z0-9_.-]+"))
             throw new IllegalArgumentException("Invalid organization code");
-        JsonNode response = api.queryKingdee(GET_LIST_PATH,
-                Map.of("data", Map.of("org_number", org)));
+        Map<String,Object> request = new LinkedHashMap<>();
+        request.put("pageNo", 1);
+        request.put("pageSize", 100);
+        request.put("data", Map.of("org_number", org));
+        JsonNode response = api.queryKingdee(GET_LIST_PATH, request);
         return view(response, org, keyword);
     }
 
