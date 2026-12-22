@@ -142,7 +142,7 @@ mysql -u integration -p integration_mock < src/main/resources/schema-base.sql
 
 ## A 联调集成（2026-12-20）
 
-BCD 最新提交已合并至集成测试分支，B 财务校验、C 出入库事务及 D 资产卡片/预算余额 Mock 服务均已接入。合并时保留财务与资产分发、采购字段解析以及库存重放保护。完整 H2 Java 测试 79 项通过；三套 HTTP 验收脚本（verify_sync、verify_feishu_procurement、verify_inventory）通过。
+BCD 最新提交已合并至集成测试分支，B 财务校验、C 出入库事务及 D 资产卡片/预算余额 Mock 服务均已接入。合并时保留财务与资产分发、采购字段解析以及库存重放保护。完整 H2 Java 测试 94 项通过；三套 HTTP 验收脚本（verify_sync、verify_feishu_procurement、verify_inventory）通过。
 
 ### 真实接口公共服务
 

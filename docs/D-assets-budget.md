@@ -134,7 +134,7 @@ B/C 可以直接注入 `BudgetService` 调用 `check(BudgetQuery, amount, curren
 mvn test
 ```
 
-当前包含 `AssetsServiceTest`、`AssetCardQueryServiceTest`、`FeishuAssetFormAdapterTest`、`BudgetServiceTest`、`BudgetBalanceSyncServiceTest`、`AssetsIntegrationTest`、`DModuleApiTest`、`DModuleApiHttpTest` 和 `RealAssetCardLookupTest`，共 37 个 D 模块测试（全量 79 个 Java 测试）。覆盖旧样例兼容、飞书中文表单字段与多行明细、真实资产模板控件 ID 解析（含真实脱敏回调和详情包装）、中文申请类型别名（含“转移”）、转移/处置条件字段、资产编码/名称唯一匹配与歧义拒绝、资产可见范围筛选、非法字段、预算通过/不足/未找到/币种不一致、部门+费用项目维度、Mock 预算数据和预算同步，以及把 `assetsService::mapDocument` 传给 `ApprovalSync.receive` 后的建单与重复推送查回。
+当前包含 `AssetsServiceTest`、`AssetCardQueryServiceTest`、`FeishuAssetFormAdapterTest`、`BudgetServiceTest`、`BudgetBalanceSyncServiceTest`、`AssetsIntegrationTest`、`DModuleApiTest`、`DModuleApiHttpTest`、`RealAssetCardLookupTest` 和 `DModuleMarkupTest`，共 38 个 D 模块测试（全量 94 个 Java 测试）。覆盖旧样例兼容、飞书中文表单字段与多行明细、真实资产模板控件 ID 解析（含真实脱敏回调和详情包装）、中文申请类型别名（含“转移”）、转移/处置条件字段、资产编码/名称唯一匹配与歧义拒绝、资产可见范围筛选、非法字段、预算通过/不足/未找到/币种不一致、部门+费用项目维度、Mock 预算数据和预算同步，以及把 `assetsService::mapDocument` 传给 `ApprovalSync.receive` 后的建单与重复推送查回。
 
 尚未实现：真实固定资产审批的转移/处置样例验证与真实建单、真实金蝶资产卡片/预算查询适配器、真实金蝶资产单据接口及 FormId、真实飞书写入和定时同步、项目预算工作单元管理。这些需要测试环境访问、甲方字段资料及三方联调后继续。
 
@@ -198,6 +198,7 @@ mvn test
   - 预算校验：`POST /api/delivery/d/budget/check`，返回 `allowed`、`availableAmount`、`shortfall`、`message`。
   - 预算同步：`POST /api/delivery/d/budget/sync`，调用 `BudgetBalanceSyncService.sync`；当前在 Mock 模式下写入内存中的飞书预算选项，返回同步条数和时间。
   - 页面会显示 **“当前为 Mock 模拟预算（真实金蝶预算未接入）”**，不把模拟余额伪装成真实余额。
-- 新增 `DModuleApiTest`、`DModuleApiHttpTest`、`RealAssetCardLookupTest` 三个测试类，覆盖预算目录/查询/校验/同步、资产可见范围、真实卡片响应解析和关键词过滤。D 模块测试数增至 37，全量 Java 测试 79 项。
+- 新增 `DModuleApiTest`、`DModuleApiHttpTest`、`RealAssetCardLookupTest`、`DModuleMarkupTest` 四个测试类，覆盖预算目录/查询/校验/同步、资产可见范围、真实卡片响应解析/分页请求参数、关键词过滤，以及 D 面板的 `data-view` 切换属性。D 模块测试数增至 38，全量 Java 测试 94 项。
+- 真实资产卡片 `getList` 请求按金蝶列表接口约定同时传 `pageNo=1`、`pageSize=100`，避免只传组织过滤条件时返回 502。平台合并后曾丢失三个 D 面板的 `data-view` 属性，现已恢复，并由 `DModuleMarkupTest` 做回归保护。
 
 平台当前仍不伪造尚未获得的金蝶写入结果：资产申请单、资产变更单、清理申请单的真实建单仍需对应接口开放；真实预算方案与余额数据尚未接入，因此预算页面保持明显的 Mock 标识。
