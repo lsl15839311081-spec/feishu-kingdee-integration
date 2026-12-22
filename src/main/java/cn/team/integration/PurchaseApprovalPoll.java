@@ -94,12 +94,12 @@ class PurchaseApprovalPoll {
             if (foundationFields.isObject()) {
                 var fields=mapped.fields();
                 foundationFields.fields().forEachRemaining(binding->{
-                    String key=binding.getValue().asText();
+                    String targetField=binding.getValue().asText();
                     Object value=fields.get(binding.getKey());
-                    if (value==null || !key.matches("[a-zA-Z][a-zA-Z0-9_]*") || request.containsKey(key)) {
+                    if (value==null || !targetField.matches("[a-zA-Z][a-zA-Z0-9_]*") || request.containsKey(targetField)) {
                         throw new IllegalArgumentException("Missing or conflicting verified foundation field: "+binding.getKey());
                     }
-                    request.put(key,value);
+                    request.put(targetField,value);
                 });
             }
             var mapping=Map.of("原始审批字段",source.fields(),"测试映射规则",rule,"金蝶请求",request,
