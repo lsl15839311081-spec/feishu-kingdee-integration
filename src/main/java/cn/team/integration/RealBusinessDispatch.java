@@ -26,6 +26,8 @@ class RealBusinessDispatch {
     private final FoundationMappings foundation;
     @org.springframework.beans.factory.annotation.Value("${integration.real-test.finance-ocr-executable:}")
     private String ocrExecutable = "";
+    @org.springframework.beans.factory.annotation.Value("${integration.real-test.finance-auto-save-draft:false}")
+    private boolean autoSaveExpenseDraft;
 
     RealBusinessDispatch(EnterpriseApiClient api, JdbcTemplate db, ObjectMapper json,
                          FinanceService finance, AssetsService assets, FeishuAssetFormAdapter assetAdapter, FoundationMappings foundation) {
@@ -40,6 +42,9 @@ class RealBusinessDispatch {
 
     record Outcome(String stage, String reason, Map<String,Object> result) {}
 
+    JsonNode financeRules() throws Exception {
+        return new RealFinancePreview(api,finance,json,"").rules();
+    }
     Models.DocumentRequest financeDocument(JsonNode approval, JsonNode rules) throws Exception {
         var document = new RealFinancePreview(api,finance,json,approval.path("instance_code").asText()).preview(approval,rules);
         return withFoundation(document, approval, rules.path(approval.path("approval_code").asText()).path("kingdeeDraft").path("organizationCode").asText());
@@ -53,7 +58,7 @@ class RealBusinessDispatch {
         }
         return switch (business) {
             case EXPENSE, PAYMENT -> {
-                JsonNode rules=api.config("finance-preview.json");
+                JsonNode rules=financeRules();
                 if (!rules.has(code)) {
                     yield new Outcome("NEEDS_MAPPING", "缺少已验证的财务表单映射", Map.of());
                 }
@@ -100,10 +105,12 @@ class RealBusinessDispatch {
 
     private Outcome dispatchFinance(JsonNode approval, Outcome pending) throws Exception {
         String id=approval.path("instance_code").asText();
-        JsonNode rules=api.config("finance-preview.json");
+        JsonNode rules=financeRules();
         JsonNode rule=rules.path(approval.path("approval_code").asText());
         JsonNode draft=rule.path("kingdeeDraft");
-        if (!draft.path("dispatchEnabled").asBoolean(false) || !id.equals(draft.path("allowedInstance").asText())) {
+        if (!"MEETING_TRAINING".equals(rule.path("type").asText())
+                || !(autoSaveExpenseDraft || draft.path("dispatchEnabled").asBoolean(false))
+                || !id.equals(draft.path("allowedInstance").asText())) {
             return pending;
         }
         String organization=draft.path("organizationCode").asText();

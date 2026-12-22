@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -20,6 +21,7 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.core.io.ClassPathResource;
 
 /** Opt-in, read-only validation of a finance approval against test mapping rules. */
 @Component
@@ -46,7 +48,7 @@ class RealFinancePreview implements ApplicationRunner {
         if (instanceId.isBlank()) {
             throw new IllegalArgumentException("Configure integration.real-test.finance-instance");
         }
-        JsonNode rules = api.config("finance-preview.json");
+        JsonNode rules = rules();
         if (!rules.isObject() || rules.isEmpty()) {
             throw new IllegalArgumentException("Configure finance-preview.json");
         }
@@ -106,6 +108,42 @@ class RealFinancePreview implements ApplicationRunner {
 
     void setOcrExecutable(String executable) {
         this.ocrExecutable = executable;
+    }
+
+    JsonNode rules() throws Exception {
+        try (var input = new ClassPathResource("finance-preview.example.json").getInputStream()) {
+            var rules = (ObjectNode) json.readTree(input);
+            var configured = api.config("finance-preview.json");
+            if (!(configured instanceof ObjectNode overrides)) {
+                throw new IllegalArgumentException("Expected finance-preview.json to contain template rules");
+            }
+            rules.setAll(overrides);
+            if (api.pointsToKingdeeTestAccount()) {
+                addVerifiedExpenseQuery(rules);
+            }
+            return rules;
+        }
+    }
+
+    private void addVerifiedExpenseQuery(ObjectNode rules) throws Exception {
+        var query = json.readTree("""
+                {"path":"/v2/bo13/em/er_dailyreimbursebill/b_finance_test_bill_query",
+                 "request":{"data":{"billno":""},"pageSize":10,"pageNo":1},
+                 "inputFields":{"billNumber":"/data/billno"},"completeExactQuery":true,
+                 "rowsPointer":"/data/rows","lastPagePointer":"/data/lastPage","totalCountPointer":"/data/totalCount",
+                 "sourcePointer":"/trdbizno","numberPointer":"/billno","statusPointer":"/billstatus",
+                 "amountPointer":"/reimburseamount"}
+                """);
+        for (String code : List.of("A03BA632-F22F-4788-A211-C75BCF8133CB",
+                "FAE9A4CA-15C3-4F93-8A7B-237BDFECE694")) {
+            if (rules.path(code) instanceof ObjectNode rule
+                    && (!rule.has("kingdeeReadback") || rule.path("kingdeeReadback").isObject())) {
+                var readback = rule.withObjectProperty("kingdeeReadback");
+                if (!readback.has("documents")) {
+                    readback.set("documents", query);
+                }
+            }
+        }
     }
 
     RealFinanceKingdeeDocuments.Result saveTestDraft(Models.DocumentRequest document, JsonNode rule) throws Exception {
@@ -328,7 +366,7 @@ class RealFinancePreview implements ApplicationRunner {
         mapping.fields().forEachRemaining(field -> {
             JsonNode value = control(controls, field.getValue().asText());
             Object normalized = json.convertValue(value, Object.class);
-            if ("expenseDate".equals(field.getKey()) && value.isTextual() && value.asText().contains("T")) {
+            if (("expenseDate".equals(field.getKey()) || "paymentDate".equals(field.getKey())) && value.isTextual() && value.asText().contains("T")) {
                 normalized = java.time.OffsetDateTime.parse(value.asText()).toLocalDate().toString();
             }
             fields.put(field.getKey(), normalized);

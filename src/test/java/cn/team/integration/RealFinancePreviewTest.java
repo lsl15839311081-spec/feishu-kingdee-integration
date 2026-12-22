@@ -13,6 +13,26 @@ class RealFinancePreviewTest {
             new RealFinancePreview(null, new FinanceService(null), json, "INSTANCE");
 
     @Test
+    void deliveryUsesVerifiedQueryOnlyInKingdeeTestAndChecksPaymentFields() throws Exception {
+        var payment = json.readTree(java.nio.file.Path.of(
+                "examples/simulated-approval-samples/payment.json").toFile()).path("details");
+        String expense = "FAE9A4CA-15C3-4F93-8A7B-237BDFECE694";
+        String query = "/" + expense + "/kingdeeReadback/documents";
+        var api = org.mockito.Mockito.mock(EnterpriseApiClient.class);
+        org.mockito.Mockito.when(api.config("finance-preview.json")).thenReturn(json.createObjectNode());
+        var finance = new RealFinancePreview(api, new FinanceService(null), json, "MOCK-PAYMENT");
+        org.junit.jupiter.api.Assertions.assertTrue(finance.rules().at(query).isMissingNode());
+        org.mockito.Mockito.when(api.pointsToKingdeeTestAccount()).thenReturn(true);
+        var rules = finance.rules();
+        assertEquals("/data/billno", rules.at(query + "/inputFields/billNumber").asText());
+        var mapped = finance.preview(payment, rules);
+        assertEquals(Models.Business.PAYMENT, mapped.businessType());
+        assertEquals("2026-12-21", mapped.fields().get("paymentDate"));
+        assertEquals("货到付款", mapped.fields().get("paymentControl"));
+        assertEquals("联调演练", mapped.lines().getFirst().get("paymentReason"));
+    }
+
+    @Test
     void mapsBothCapturedFinanceApprovalForms() throws Exception {
         var rules = json.readTree(java.nio.file.Path.of("examples/finance-preview.example.json").toFile());
         for (String tag : java.util.List.of("expense-general", "expense-meeting")) {

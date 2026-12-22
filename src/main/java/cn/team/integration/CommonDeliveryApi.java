@@ -106,19 +106,29 @@ class CommonDeliveryApi {
 
     @GetMapping("/approvals/{instanceId}/finance-check")
     Map<String, String> checkFinance(@PathVariable String instanceId) throws Exception {
-        if (!api.pointsToKingdeeTestAccount()) return Map.of("state", "PENDING");
-        var rules = api.config("finance-preview.json");
+        var rules = dispatch.financeRules();
         var raw = api.readApproval(instanceId);
-        var lookup = rules.path(raw.path("approval_code").asText()).path("kingdeeReadback").path("documents");
-        if (lookup.isMissingNode()) return Map.of("state", "PENDING");
-        var document = dispatch.financeDocument(raw, rules);
-        if (document.businessType() != Models.Business.EXPENSE) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Expected an expense approval");
+        var rule = rules.path(raw.path("approval_code").asText());
+        if (rule.isMissingNode()) return Map.of("state", "MAPPING_PENDING");
+        var lookup = rule.path("kingdeeReadback").path("documents");
+        Models.DocumentRequest document;
+        try {
+            document = dispatch.financeDocument(raw, rules);
+        } catch (IllegalArgumentException invalidMapping) {
+            return Map.of("state", "INVALID_FIELDS");
+        }
+        if (!api.pointsToKingdeeTestAccount()) {
+            return Map.of("state", document.businessType() == Models.Business.PAYMENT
+                    ? "PAYMENT_FIELDS_MAPPED" : "KINGDEE_TEST_ACCOUNT_REQUIRED");
+        }
+        if (!lookup.isObject()) {
+            return Map.of("state", document.businessType() == Models.Business.PAYMENT
+                    ? "PAYMENT_FIELDS_MAPPED" : "PENDING");
         }
         var amount = new BigDecimal(document.fields().get("amount").toString());
         try {
             return new RealFinanceKingdeeDocuments(api, new com.fasterxml.jackson.databind.ObjectMapper()).find(document.instanceId(), amount, lookup)
-                    .map(match -> Map.of("state", "MATCHED"))
+                    .map(match -> Map.of("state", "MATCHED", "documentNo", match.number()))
                     .orElseGet(() -> Map.of("state", "NO_DOCUMENT"));
         } catch (RealFinanceKingdeeDocuments.AmountMismatch mismatch) {
             return Map.of("state", "AMOUNT_MISMATCH");

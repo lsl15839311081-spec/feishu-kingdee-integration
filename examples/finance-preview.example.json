@@ -28,5 +28,20 @@
       "expenseDate": "widget16510510138590001",
       "amount": "widget16510510254730001"
     }
+  },
+  "FE4B99C5-D682-4197-B689-3B3089E81F91": {
+    "type": "PAYMENT",
+    "deriveAmountFromLines": true,
+    "fields": {
+      "bankAccountRef": "widget16510493228640001",
+      "paymentControl": "widget17920542851380001",
+      "paymentDate": "widget16510493109960001"
+    },
+    "detailControlId": "widget17926526645770001",
+    "lineFields": {
+      "expenseItem": "widget17924595150330001",
+      "paymentReason": "widget16510492382000001",
+      "amount": "widget16510492513760001"
+    }
   }
 }
