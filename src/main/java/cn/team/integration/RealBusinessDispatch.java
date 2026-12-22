@@ -36,6 +36,10 @@ class RealBusinessDispatch {
 
     record Outcome(String stage, String reason, Map<String,Object> result) {}
 
+    Models.DocumentRequest financeDocument(JsonNode approval, JsonNode rules) throws Exception {
+        return new RealFinancePreview(api,finance,json,approval.path("instance_code").asText()).preview(approval,rules);
+    }
+
     Outcome preview(JsonNode approval, Business business) throws Exception {
         String id=approval.path("instance_code").asText();
         String code=approval.path("approval_code").asText();

@@ -1,4 +1,4 @@
-"""Read one test approval and print mapping metadata without form field values."""
+"""Inspect a test approval or a local sample without printing form field values."""
 import argparse
 import json
 import os
@@ -22,13 +22,7 @@ def control_layout(controls):
     return list(result.values())
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("instance_id")
-    args = parser.parse_args()
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", args.instance_id):
-        parser.error("Invalid approval instance ID")
-
+def read_test_approval(instance_id):
     import lark_oapi as lark
     from lark_oapi.api.approval.v4 import GetInstanceRequest
 
@@ -37,11 +31,33 @@ def main():
            .app_id(os.environ["INTEGRATION_REAL_TEST_FEISHU_APP_ID"])
            .app_secret((directory / "feishu-app-secret").read_text().strip())
            .timeout(15).build().approval.v4)
-    response = api.instance.get(GetInstanceRequest.builder().instance_id(args.instance_id).build())
+    response = api.instance.get(GetInstanceRequest.builder().instance_id(instance_id).build())
     if not response.success() or response.data is None:
         print(f"Feishu approval read failed. API code {response.code}", file=sys.stderr)
-        return 1
-    details = json.loads(lark.JSON.marshal(response.data))
+        return None
+    return json.loads(lark.JSON.marshal(response.data))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("instance_id", nargs="?")
+    source.add_argument("--approval-json", type=Path, help="Read a local redacted approval JSON file")
+    args = parser.parse_args()
+    if args.approval_json is not None:
+        details = json.loads(args.approval_json.read_text(encoding="utf-8-sig"))
+        if isinstance(details, dict) and "data" in details:
+            if details.get("code", 0) != 0:
+                raise ValueError("The approval sample contains an API error")
+            details = details["data"]
+    else:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", args.instance_id):
+            parser.error("Invalid approval instance ID")
+        details = read_test_approval(args.instance_id)
+        if details is None:
+            return 1
+    if not isinstance(details, dict):
+        raise ValueError("Expected an approval detail object")
     form = details.get("form")
     if isinstance(form, str):
         form = json.loads(form)
@@ -49,7 +65,7 @@ def main():
         print("Feishu did not return an approval form array.", file=sys.stderr)
         return 1
     print(json.dumps({
-        "instanceCode": details.get("instance_code"),
+        **({"instanceCode": details.get("instance_code")} if args.approval_json is None else {}),
         "templateCode": details.get("approval_code"),
         "status": details.get("status"),
         "controls": control_layout(form),

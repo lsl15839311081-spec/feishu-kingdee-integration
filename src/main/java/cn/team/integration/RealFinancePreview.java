@@ -11,7 +11,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
@@ -51,9 +53,6 @@ class RealFinancePreview implements ApplicationRunner {
         JsonNode approval = api.readApproval(instanceId);
         var document = preview(approval, rules);
         JsonNode rule = rules.path(approval.path("approval_code").asText());
-        if (rule.has("kingdeeReadback")) {
-            verifyKingdeeLookups(document, rule.path("kingdeeReadback"));
-        }
         if (rule.has("invoiceAttachmentControlIds")) {
             var links = FinanceApprovalAttachments.links(form(approval),
                     stringSet(rule.path("invoiceAttachmentControlIds")),
@@ -81,58 +80,141 @@ class RealFinancePreview implements ApplicationRunner {
                 }
             }
             if (!ocrExecutable.isBlank()) {
+                document = withRecognizedInvoices(document, invoiceNumbers);
                 LoggerFactory.getLogger(RealFinancePreview.class).info(
                         "Finance invoice recognition passed: files={}", invoiceNumbers.size());
             }
             LoggerFactory.getLogger(RealFinancePreview.class).info(
                     "Finance invoice attachment download passed: files={}", links.size());
         }
+        if (rule.has("kingdeeReadback")) {
+            document = verifyKingdeeLookups(document, rule.path("kingdeeReadback"));
+        }
+        if (List.of("true").equals(args.getOptionValues("integration.real-test.finance-save-draft"))) {
+            saveTestDraft(document, rule);
+        }
         LoggerFactory.getLogger(RealFinancePreview.class).info(
                 "Finance preview passed: business={}, expenseType={}, lines={}",
                 document.businessType(), document.fields().get("expenseType"), document.lines().size());
     }
 
-    private void verifyKingdeeLookups(Models.DocumentRequest document, JsonNode config) throws Exception {
+    private void saveTestDraft(Models.DocumentRequest document, JsonNode rule) throws Exception {
+        JsonNode config = rule.path("kingdeeDraft");
+        if (!api.pointsToKingdeeTestAccount() || !document.instanceId().equals(config.path("allowedInstance").asText())
+                || !"MEETING_TRAINING".equals(document.fields().get("expenseType"))) {
+            throw new IllegalStateException("Draft saving requires the configured meeting approval and Kingdee test account");
+        }
+        var amount = new java.math.BigDecimal(document.fields().get("amount").toString());
+        if (amount.compareTo(java.math.BigDecimal.ONE) != 0
+                || !"CNY".equals(document.fields().get("currency"))
+                || !rule.path("kingdeeReadback").has("expenseItems")
+                || document.lines().stream().anyMatch(line -> !(line.get("expenseItemCode") instanceof String code)
+                    || code.isBlank())) {
+            throw new IllegalStateException("Draft saving requires the one-yuan test approval and verified expense items");
+        }
+        if (config.path("draftStatus").asText().isBlank()) {
+            throw new IllegalArgumentException("Missing verified Kingdee draft status");
+        }
+        var payload = RealFinanceDraftPayload.build(document, config, json);
+        var result = new RealFinanceKingdeeDocuments(api, json).saveDraft(document.instanceId(), amount,
+                rule.path("kingdeeReadback").path("documents"), config, payload);
+        if (result.outcome() == RealFinanceKingdeeDocuments.Outcome.UNCONFIRMED) {
+            throw new IllegalStateException("Kingdee draft result is unconfirmed; verify before retrying");
+        }
+        if (!config.path("draftStatus").asText().equals(result.document().status())) {
+            throw new IllegalStateException("Kingdee returned a status other than the configured draft status");
+        }
+        LoggerFactory.getLogger(RealFinancePreview.class).info("Finance test draft result: {}",
+                result.outcome());
+    }
+
+    static Models.DocumentRequest withRecognizedInvoices(Models.DocumentRequest document, Set<String> recognized) {
+        if (!(document.fields().get("invoiceNumbers") instanceof List<?> declared)) {
+            throw new IllegalArgumentException("Missing normalized invoice numbers");
+        }
+        if (!declared.isEmpty() && !Set.copyOf(declared).equals(recognized)) {
+            throw new IllegalArgumentException("Recognized invoice numbers differ from the approval");
+        }
+        var fields = new LinkedHashMap<>(document.fields());
+        fields.put("invoiceNumbers", recognized.stream().sorted().toList());
+        return new Models.DocumentRequest(document.instanceId(), document.businessType(),
+                fields, document.target(), document.lines());
+    }
+
+    Models.DocumentRequest verifyKingdeeLookups(Models.DocumentRequest document, JsonNode config) throws Exception {
         var queries = new RealFinanceKingdeeQueries(api, json);
         if (config.has("expenseItems")) {
-            var names = new java.util.LinkedHashSet<String>();
-            for (var line : document.lines()) {
-                Object name = line.getOrDefault("expenseCategory", line.get("expenseItem"));
-                if (name instanceof String text && !text.isBlank()) {
-                    names.add(text);
-                }
-            }
-            if (names.isEmpty()) {
-                throw new IllegalArgumentException("No mapped expense names for Kingdee lookup");
-            }
-            for (String name : names) {
-                queries.findCode(config.path("expenseItems"), name)
-                        .orElseThrow(() -> new IllegalStateException("Expense item not found in Kingdee"));
-            }
+            document = resolveExpenseItems(document, config.path("expenseItems"), queries);
         }
         if (config.has("payees")) {
             String name = config.path("testPayeeName").asText();
             queries.findCode(config.path("payees"), name)
                     .orElseThrow(() -> new IllegalStateException("Test payee not found in Kingdee"));
         }
-        if (config.has("documents")) {
-            var rows = queries.query(config.path("documents"),
-                    Map.of("source", json.getNodeFactory().textNode(document.instanceId())));
-            if (rows.size() > 1) {
-                throw new IllegalStateException("Multiple Kingdee documents match this approval");
+        if (config.has("invoiceHistory")) {
+            if (!(document.fields().get("invoiceNumbers") instanceof List<?> numbers) || numbers.isEmpty()) {
+                throw new IllegalStateException("Invoice history verification requires invoice numbers");
             }
-            if (!rows.isEmpty()) {
-                var contract = config.path("documents");
-                var row = rows.get(0);
-                String source = row.at(contract.path("sourcePointer").asText()).asText();
-                String status = row.at(contract.path("statusPointer").asText()).asText();
-                if (!document.instanceId().equals(source) || status.isBlank()) {
-                    throw new IllegalStateException("Kingdee document source or status could not be verified");
+            for (Object value : numbers) {
+                if (!(value instanceof String number)) {
+                    throw new IllegalStateException("Expected a normalized invoice number");
                 }
+                queries.checkInvoiceHistory(config.path("invoiceHistory"), document.instanceId(), number);
             }
-            LoggerFactory.getLogger(RealFinancePreview.class).info(
-                    "Finance Kingdee document lookup passed: matchingRows={}", rows.size());
         }
+        if (config.has("documents")) {
+            var amount = new java.math.BigDecimal(document.fields().get("amount").toString());
+            var existing = new RealFinanceKingdeeDocuments(api, json)
+                    .find(document.instanceId(), amount, config.path("documents"));
+            LoggerFactory.getLogger(RealFinancePreview.class).info(
+                    "Finance Kingdee document lookup passed: found={}", existing.isPresent());
+        }
+        return document;
+    }
+
+    private Models.DocumentRequest resolveExpenseItems(Models.DocumentRequest document, JsonNode contract,
+                                                        RealFinanceKingdeeQueries queries) throws Exception {
+        if (document.lines().isEmpty()) {
+            throw new IllegalArgumentException("No mapped expense names for Kingdee lookup");
+        }
+        JsonNode mappings = contract.path("sourceNameToCode");
+        if ((!mappings.isMissingNode() && !mappings.isObject()) || (mappings.isObject() && mappings.isEmpty())) {
+            throw new IllegalArgumentException("Expected a nonempty source name to expense code mapping");
+        }
+        var resolved = new LinkedHashMap<String, String>();
+        var lines = new ArrayList<Map<String, Object>>();
+        for (var line : document.lines()) {
+            Object name = line.getOrDefault("expenseCategory", line.get("expenseItem"));
+            if (!(name instanceof String text) || text.isBlank()) {
+                throw new IllegalArgumentException("Finance detail is missing its expense name");
+            }
+            String code = resolved.get(text);
+            if (code == null) {
+                if (mappings.isObject()) {
+                    JsonNode mapped = mappings.path(text);
+                    if (!mapped.isTextual() || mapped.asText().isBlank()) {
+                        throw new IllegalArgumentException("No approved Kingdee expense code for the source expense name");
+                    }
+                    code = queries.findCode(contract, "code", mapped.asText())
+                            .orElseThrow(() -> new IllegalStateException("Mapped expense code not found in Kingdee"));
+                } else {
+                    code = queries.findCode(contract, text)
+                            .orElseThrow(() -> new IllegalStateException("Expense item not found in Kingdee"));
+                }
+                resolved.put(text, code);
+            }
+            Object providedCode = line.get("expenseItemCode");
+            if (providedCode != null && !code.equals(providedCode)) {
+                throw new IllegalStateException("Finance detail expense code conflicts with Kingdee lookup");
+            }
+            var enriched = new LinkedHashMap<>(line);
+            enriched.put("expenseItemCode", code);
+            lines.add(enriched);
+        }
+        LoggerFactory.getLogger(RealFinancePreview.class).info(
+                "Finance Kingdee expense lookup passed: distinctItems={}", resolved.size());
+        return new Models.DocumentRequest(document.instanceId(), document.businessType(), document.fields(),
+                document.target(), lines);
     }
 
     Models.DocumentRequest preview(JsonNode approval, JsonNode rules) throws Exception {
@@ -185,6 +267,18 @@ class RealFinancePreview implements ApplicationRunner {
             fields.put("amount", total);
         }
         fields.put("details", lines);
+        if ("GENERAL".equals(type) && rule.path("totalFromDetails").asBoolean(false)
+                && !fields.containsKey("amount")) {
+            java.math.BigDecimal total = java.math.BigDecimal.ZERO;
+            for (var line : lines) {
+                Object amount = line.get("amount");
+                if (!(amount instanceof Number)) {
+                    throw new IllegalArgumentException("Expected a numeric Feishu expense amount");
+                }
+                total = total.add(new java.math.BigDecimal(amount.toString()));
+            }
+            fields.put("amount", total);
+        }
         return finance.mapDocument(new Models.Approval(instanceId, business,
                 Models.ApprovalStatus.APPROVED, applicant, fields));
     }
@@ -222,7 +316,11 @@ class RealFinancePreview implements ApplicationRunner {
         var fields = new LinkedHashMap<String, Object>();
         mapping.fields().forEachRemaining(field -> {
             JsonNode value = control(controls, field.getValue().asText());
-            fields.put(field.getKey(), json.convertValue(value, Object.class));
+            Object normalized = json.convertValue(value, Object.class);
+            if ("expenseDate".equals(field.getKey()) && value.isTextual() && value.asText().contains("T")) {
+                normalized = java.time.OffsetDateTime.parse(value.asText()).toLocalDate().toString();
+            }
+            fields.put(field.getKey(), normalized);
         });
         return fields;
     }

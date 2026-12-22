@@ -17,13 +17,17 @@ final class RealFinanceKingdeeQueries {
     }
 
     Optional<String> findCode(JsonNode contract, String name) throws Exception {
-        if (name.isBlank()) {
-            throw new IllegalArgumentException("Finance lookup requires a name");
+        return findCode(contract, "name", name);
+    }
+
+    Optional<String> findCode(JsonNode contract, String filter, String value) throws Exception {
+        if (value.isBlank()) {
+            throw new IllegalArgumentException("Finance lookup requires a nonempty value");
         }
-        JsonNode rows = query(contract, Map.of("name", json.getNodeFactory().textNode(name)));
+        JsonNode rows = query(contract, Map.of(filter, json.getNodeFactory().textNode(value)));
         String match = null;
         for (JsonNode row : rows) {
-            if (name.equals(row.at(pointer(contract, "namePointer")).asText())) {
+            if (value.equals(row.at(pointer(contract, filter + "Pointer")).asText())) {
                 if (match != null) {
                     throw new IllegalStateException("Finance lookup yielded multiple exact matches");
                 }
@@ -34,6 +38,23 @@ final class RealFinanceKingdeeQueries {
             }
         }
         return Optional.ofNullable(match);
+    }
+
+    void checkInvoiceHistory(JsonNode contract, String instanceId, String invoiceNumber) throws Exception {
+        if (!invoiceNumber.matches("[0-9]{8}|[0-9]{20}")) {
+            throw new IllegalArgumentException("Expected an 8- or 20-digit invoice number");
+        }
+        String numberPointer = pointer(contract, "invoiceNumberPointer");
+        String sourcePointer = contract.has("sourcePointer") ? pointer(contract, "sourcePointer") : null;
+        JsonNode rows = query(contract, Map.of("invoiceNumber", json.getNodeFactory().textNode(invoiceNumber)));
+        for (JsonNode row : rows) {
+            if (!invoiceNumber.equals(row.at(numberPointer).asText())) {
+                throw new IllegalStateException("Kingdee invoice result does not match the requested number");
+            }
+            if (sourcePointer == null || !instanceId.equals(row.at(sourcePointer).asText())) {
+                throw new IllegalStateException("Invoice already exists in Kingdee history");
+            }
+        }
     }
 
     JsonNode query(JsonNode contract, Map<String, JsonNode> values) throws Exception {
@@ -55,9 +76,18 @@ final class RealFinanceKingdeeQueries {
             }
             parent.set(field, entry.getValue());
         }
-        JsonNode rows = api.queryKingdee(path, body).at(pointer(contract, "rowsPointer"));
+        JsonNode response = api.queryKingdee(path, body);
+        JsonNode rows = response.at(pointer(contract, "rowsPointer"));
         if (!rows.isArray()) {
             throw new IllegalStateException("Kingdee finance query did not return a row array");
+        }
+        if (contract.has("lastPagePointer") || contract.has("totalCountPointer")) {
+            JsonNode lastPage = response.at(pointer(contract, "lastPagePointer"));
+            JsonNode totalCount = response.at(pointer(contract, "totalCountPointer"));
+            if (!lastPage.isBoolean() || !lastPage.booleanValue() || !totalCount.isIntegralNumber()
+                    || !totalCount.canConvertToLong() || totalCount.longValue() != rows.size()) {
+                throw new IllegalStateException("Kingdee finance result is incomplete");
+            }
         }
         return rows;
     }

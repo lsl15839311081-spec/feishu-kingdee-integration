@@ -121,6 +121,14 @@ const templateNames = {
 };
 const approvalState = code => ({APPROVED:"已通过",PENDING:"审批中",REJECTED:"已驳回",CANCELED:"已撤销",DELETED:"已删除"}[code] || code || "未知");
 let activeModule = "PROCUREMENT", commonApprovals = [], moduleStatuses = [];
+const financeChecks = new Map();
+const financeCheckLabels = {
+ PENDING: "待配置金蝶查询",
+ MATCHED: "金蝶金额已核对",
+ NO_DOCUMENT: "金蝶未查到对应单据",
+ AMOUNT_MISMATCH: "金蝶金额不一致",
+ ERROR: "暂时无法核对"
+};
 function switchModule(module) {
  activeModule = module;
  document.querySelectorAll("[data-module]").forEach(button => {
@@ -148,13 +156,42 @@ function renderCommonApprovals() {
   td(row, templateNames[x.approval_code]);
   td(row, "真实飞书");
   td(row, approvalState(x.approval_status));
-  td(row, ({AWAITING_ERP:"待金蝶接口",NEEDS_MAPPING:"待字段映射",WAITING_APPROVAL:"等待审批",FAILED:"验证异常",VERIFIED:"已核对"})[x.sync_status] || "待处理");
+const sync = td(row, ({AWAITING_ERP:"待金蝶接口",NEEDS_MAPPING:"待字段映射",WAITING_APPROVAL:"等待审批",FAILED:"验证异常",VERIFIED:"已核对"})[x.sync_status] || "待处理");
+  if (activeModule === "EXPENSE" && x.approval_status === "APPROVED") {
+   const status = financeChecks.get(x.instance_id);
+   const label = document.createElement("span");
+   label.textContent = status?.pending ? "正在核对…" : financeCheckLabels[status?.state] || "待核对";
+   const check = document.createElement("button");
+   check.className = "record-link";
+   check.textContent = "核对金额";
+   check.disabled = status?.pending === true;
+   check.onclick = () => checkFinanceAmount(x.instance_id);
+   sync.replaceChildren(label, " ", check);
+  }
   td(row, x.updated_at ? new Date(x.updated_at).toLocaleString("zh-CN") : "—");
   body.append(row);
  }
  if (!rows.length) {
   const row = document.createElement("tr");
   td(row, "暂无真实审批记录").colSpan = 6; body.append(row);
+ }
+}
+async function checkFinanceAmount(instanceId) {
+ if (financeChecks.get(instanceId)?.pending) return;
+ financeChecks.set(instanceId, {pending:true});
+ renderCommonApprovals();
+ let state = "ERROR";
+ try {
+  const response = await fetch("/api/delivery/common/approvals/" + encodeURIComponent(instanceId) + "/finance-check", {cache:"no-store"});
+  if (response.ok) {
+   const result = await response.json();
+   if (Object.hasOwn(financeCheckLabels, result.state)) state = result.state;
+  }
+ } catch {
+  state = "ERROR";
+ } finally {
+  financeChecks.set(instanceId, {state});
+  renderCommonApprovals();
  }
 }
 function detailFields(fields, container) {
