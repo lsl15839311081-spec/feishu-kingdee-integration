@@ -107,9 +107,9 @@ const modules = {
  PROCUREMENT: ["采购申请", "查看采购申请、金蝶单据与办理进度"],
  EXPENSE: ["费用报销", "查看综合、会议培训及差旅报销"],
  PAYMENT: ["支付申请", "查看支付审批及办理进度"],
- ASSET: ["固定资产", "查看领用、转移及处置审批"],
+ ASSET: ["固定资产", "资产卡片、审批字段校验与可见范围"],
  INVENTORY: ["物料与库存", "查看金蝶物料目录及库存业务"],
- BUDGET: ["预算管理", "查看预算业务审批"]
+ BUDGET: ["预算管理", "预算余额查询、校验与飞书同步"]
 };
 const templateNames = {
  "D5E955E3-2E7A-4202-8963-C352F45AE7F5": "采购申请",
@@ -143,6 +143,7 @@ function switchModule(module) {
  el("common-result").textContent = "";
  renderCommonApprovals();
  renderModuleStatus();
+ loadDModule();
 }
 document.querySelectorAll("[data-module]").forEach(button => button.onclick = () => switchModule(button.dataset.module));
 function renderCommonApprovals() {
@@ -253,6 +254,7 @@ async function commonLoad() {
   el("material-records").replaceChildren();
   for(const x of materials){const row=document.createElement("tr");td(row,x.organization_code);td(row,x.material_code);td(row,x.material_name);td(row,x.unit_code);td(row,x.active?"有效":"停用");el("material-records").append(row);}
   renderCommonApprovals();
+  if (activeModule === "ASSET") loadDAssetApprovals();
   el("material-result").textContent = "已读取 " + materials.length + " 条真实物料";
  } catch {
   el("material-result").textContent = "公共资料读取失败";
@@ -261,6 +263,211 @@ async function commonLoad() {
 }
 el("material-refresh").onclick=async()=>{el("material-refresh").disabled=true;try{const r=await fetch("/api/delivery/common/materials/refresh",{method:"POST"});if(!r.ok)throw Error();await commonLoad();}catch{el("material-result").textContent="物料同步失败";}finally{el("material-refresh").disabled=false;}};
 el("common-refresh").onclick=async()=>{el("common-refresh").disabled=true;try{const r=await fetch("/api/delivery/common/approvals/refresh",{method:"POST"});if(!r.ok)throw Error();const results=await r.json();const selected=results.filter(x=>x.business===activeModule);el("common-result").textContent=selected.length?selected.map(x=>(templateNames[x.template]||modules[activeModule][0])+"："+(x.success?x.count+" 条":"同步失败")).join("；"):"当前模块暂无真实审批模板";await commonLoad();}catch{el("common-result").textContent="审批同步失败";}finally{el("common-refresh").disabled=false;}};
-el("reload").onclick = () => { load(); loadCatalog(); loadApprovals(); commonLoad(); };
+const dActionText = {REQUISITION:"领用", CHANGE:"转移", DISPOSAL:"处置"};
+const dStageText = {AWAITING_ERP:"待金蝶接口", NEEDS_MAPPING:"待字段映射", WAITING_APPROVAL:"等待审批", FAILED:"验证异常", VERIFIED:"已核对"};
+function dFormatAmount(value){
+ if(value===null||value===undefined||value==="")return "—";
+ const n=Number(value);
+ return Number.isFinite(n)?n.toLocaleString("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2}):String(value);
+}
+async function dError(response){
+ try{const d=await response.json();return d.message||d.error||("HTTP "+response.status);}catch{return "HTTP "+response.status;}
+}
+function loadDModule(){
+ if(activeModule==="ASSET"){
+  loadDAssetCards();
+  loadDAssetApprovals();
+  loadDAssetVisible();
+ } else if(activeModule==="BUDGET"){
+  loadDBudgets();
+ }
+}
+let dAssetApprovalRequest=0;
+async function loadDAssetApprovals(){
+ const body=el("d-asset-approvals-body");
+ if(!body)return;
+ const request=++dAssetApprovalRequest;
+ const rows=commonApprovals.filter(x=>x.business_type==="ASSET");
+ body.replaceChildren();
+ if(!rows.length){
+  const row=document.createElement("tr");td(row,"暂无真实固定资产审批").colSpan=5;body.append(row);
+  el("d-asset-approvals-result").textContent="D 模块的资产表单控件解析已就绪，当前没有可校验的真实资产审批。";
+  return;
+ }
+ const checks=[];
+ for(const x of rows){
+  const row=document.createElement("tr");
+  const first=td(row,""), link=document.createElement("button");
+  link.className="record-link";link.textContent=x.serial_no||x.instance_id;
+  link.onclick=()=>openApproval(x);first.append(link);
+  td(row,approvalState(x.approval_status));
+  td(row,dStageText[x.sync_status]||x.sync_status||"待处理");
+  const check=td(row,"正在校验…");
+  td(row,x.last_error||"—");
+  body.append(row);
+  checks.push((async()=>{
+   try{
+    const response=await fetch("/api/delivery/common/approvals/"+encodeURIComponent(x.instance_id)+"/preview",{cache:"no-store"});
+    if(!response.ok)throw Error(await dError(response));
+    const d=await response.json();
+    if(request!==dAssetApprovalRequest)return;
+    const action=dActionText[d.action]||d.action||"字段正常";
+    const lines=d.lineCount!==undefined?" · "+d.lineCount+" 行":"";
+    const stage=d.stage==="AWAITING_ERP"?"字段验证通过":(dStageText[d.stage]||d.stage||"已校验");
+    check.textContent=action+lines+" · "+stage;
+    check.title=d.reason||"";
+   }catch(error){
+    if(request===dAssetApprovalRequest){check.textContent="校验失败";check.title=error.message||"";}
+   }
+  })());
+ }
+ el("d-asset-approvals-result").textContent="共 "+rows.length+" 条真实固定资产审批；校验通过后仍等待金蝶目标单据接口。";
+ await Promise.all(checks);
+}
+let dAssetCardsRequest=0;
+async function loadDAssetCards(){
+ const button=el("d-asset-cards-refresh"),status=el("d-asset-cards-status"),body=el("d-asset-cards-body"),result=el("d-asset-cards-result");
+ if(!button||!body)return;
+ const request=++dAssetCardsRequest;
+ button.disabled=true;status.textContent="正在读取真实资产卡片…";result.textContent="";
+ try{
+  const keyword=el("d-asset-cards-keyword").value.trim();
+  const response=await fetch("/api/delivery/d/assets/cards?keyword="+encodeURIComponent(keyword),{cache:"no-store"});
+  const data=await response.json().catch(()=>({}));
+  if(request!==dAssetCardsRequest)return;
+  if(!response.ok)throw Error(data.message||("HTTP "+response.status));
+  const cards=Array.isArray(data.cards)?data.cards:[];
+  body.replaceChildren();
+  for(const card of cards){
+   const row=document.createElement("tr");
+   td(row,card.billno||card.number||"—");
+   td(row,card.number||"—");
+   td(row,card.assetname||"—");
+   td(row,dFormatAmount(card.assetamount));
+   td(row,card.org_name||"—");
+   td(row,billStatus(card.billstatus));
+   body.append(row);
+  }
+  if(!cards.length){
+   const row=document.createElement("tr");
+   td(row,keyword?"没有匹配的资产卡片":"金蝶测试组织暂无资产卡片").colSpan=6;body.append(row);
+  }
+  status.textContent="共 "+(data.totalCount??cards.length)+" 张，返回 "+(data.returnedCount??cards.length)+" 张";
+  result.textContent="数据来源：真实金蝶资产卡片接口（组织 "+(data.organizationCode||"ryhk.test")+"）"+(data.fetchedAt?" · "+new Date(data.fetchedAt).toLocaleString("zh-CN"):"");
+ }catch(error){
+  if(request!==dAssetCardsRequest)return;
+  body.replaceChildren();const row=document.createElement("tr");td(row,error.message||"资产卡片读取失败").colSpan=6;body.append(row);
+  status.textContent="查询失败";result.textContent=error.message||"金蝶资产卡片查询失败";
+ }finally{
+  if(request===dAssetCardsRequest)button.disabled=false;
+ }
+}
+let dAssetVisibleRequest=0;
+async function loadDAssetVisible(){
+ const button=el("d-asset-visible-load"),status=el("d-asset-visible-status"),body=el("d-asset-visible-body"),result=el("d-asset-visible-result");
+ if(!body)return;
+ const request=++dAssetVisibleRequest;
+ const dept=el("d-asset-visible-dept").value.trim();
+ if(!dept){status.textContent="请填写调用人部门编码";return;}
+ button.disabled=true;status.textContent="正在查询…";
+ try{
+  const response=await fetch("/api/delivery/d/assets/visible",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requesterDepartmentCode:dept,keyword:el("d-asset-visible-keyword").value.trim()||null})});
+  if(!response.ok)throw Error(await dError(response));
+  const d=await response.json();
+  if(request!==dAssetVisibleRequest)return;
+  body.replaceChildren();
+  for(const card of d.cards||[]){
+   const row=document.createElement("tr");
+   td(row,card.assetCode||"—");td(row,card.assetName||"—");td(row,card.model||"—");
+   td(row,card.useDepartmentCode||"—");td(row,card.responsiblePersonId||"—");td(row,card.inStock?"是":"否");
+   body.append(row);
+  }
+  if(!(d.cards||[]).length){
+   const row=document.createElement("tr");td(row,"没有可见资产").colSpan=6;body.append(row);
+  }
+  status.textContent="可见 "+(d.cards||[]).length+" 张";
+  result.textContent=d.mock?"当前使用 D 模块内置演示资产，不代表金蝶真实资产卡片。":"数据来源：当前资产卡片读取适配器。";
+ }catch(error){
+  if(request!==dAssetVisibleRequest)return;
+  body.replaceChildren();const row=document.createElement("tr");td(row,error.message||"查询失败").colSpan=6;body.append(row);
+  status.textContent="查询失败";result.textContent=error.message||"资产可见范围查询失败";
+ }finally{if(request===dAssetVisibleRequest)button.disabled=false;}
+}
+function dBudgetDimensions(){
+ const value=id=>el(id).value.trim()||null;
+ return {organizationCode:value("d-budget-org"),departmentCode:value("d-budget-department"),budgetYear:value("d-budget-year"),period:value("d-budget-period"),expenseItemCode:value("d-budget-expense"),projectCode:value("d-budget-project")};
+}
+function dBudgetBalanceText(d){
+ return "预算数 "+dFormatAmount(d.budgetAmount)+"，已占用 "+dFormatAmount(d.occupiedAmount)+"，已发生 "+dFormatAmount(d.actualAmount)+"，可用余额 "+dFormatAmount(d.availableAmount)+" "+(d.currency||"");
+}
+async function loadDBudgets(){
+ const body=el("d-budget-balances"),result=el("d-budget-balances-result"),mode=el("d-budget-mode");
+ if(!body)return;
+ result.textContent="正在读取预算余额…";
+ try{
+  const response=await fetch("/api/delivery/d/budget/balances",{cache:"no-store"});
+  if(!response.ok)throw Error(await dError(response));
+  const data=await response.json();
+  body.replaceChildren();
+  for(const d of data.entries||[]){
+   const row=document.createElement("tr");
+   td(row,d.organizationCode||"—");td(row,d.departmentCode||"—");td(row,d.budgetYear||"—");td(row,d.period||"—");
+   td(row,d.expenseItemCode||"—");td(row,d.projectCode||"—");td(row,dFormatAmount(d.budgetAmount));
+   td(row,dFormatAmount(d.occupiedAmount));td(row,dFormatAmount(d.actualAmount));
+   td(row,dFormatAmount(d.availableAmount));td(row,d.currency||"—");
+   body.append(row);
+  }
+  if(!(data.entries||[]).length){
+   const row=document.createElement("tr");td(row,"暂无预算余额记录").colSpan=11;body.append(row);
+  }
+  mode.textContent=data.mock?"当前为 Mock 模拟预算（真实金蝶预算未接入）":"数据源："+(data.mode||"已接入");
+  mode.classList.toggle("real",!data.mock);
+  result.textContent="共 "+(data.entries||[]).length+" 条预算余额。可用余额 = 预算数 - 已占用 - 已发生。";
+ }catch(error){
+  body.replaceChildren();const row=document.createElement("tr");td(row,error.message||"预算余额读取失败").colSpan=11;body.append(row);
+  result.textContent=error.message||"预算余额读取失败";
+ }
+}
+function dSetBudgetResult(text,kind){
+ const result=el("d-budget-result");result.textContent=text;result.className="result-message"+(kind?" "+kind:"");
+}
+el("d-asset-cards-refresh").onclick=loadDAssetCards;
+el("d-asset-cards-keyword").onkeydown=event=>{if(event.key==="Enter")loadDAssetCards();};
+el("d-asset-approvals-load").onclick=loadDAssetApprovals;
+el("d-asset-visible-load").onclick=loadDAssetVisible;
+el("d-asset-visible-keyword").onkeydown=event=>{if(event.key==="Enter")loadDAssetVisible();};
+el("d-budget-refresh").onclick=loadDBudgets;
+el("d-budget-query").onclick=async()=>{
+ dSetBudgetResult("正在查询预算余额…","");
+ try{
+  const response=await fetch("/api/delivery/d/budget/query",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(dBudgetDimensions())});
+  if(!response.ok)throw Error(await dError(response));
+  const d=await response.json();
+  if(!d.found)dSetBudgetResult("未找到对应预算，请联系财务确认预算方案。","d-warn");
+  else dSetBudgetResult("找到预算余额："+dBudgetBalanceText(d),"d-ok");
+ }catch(error){dSetBudgetResult(error.message||"预算查询失败","d-fail");}
+};
+el("d-budget-check").onclick=async()=>{
+ dSetBudgetResult("正在校验预算…","");
+ try{
+  const body={...dBudgetDimensions(),requestedAmount:el("d-budget-amount").value.trim(),currency:el("d-budget-currency").value.trim()||null};
+  const response=await fetch("/api/delivery/d/budget/check",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  if(!response.ok)throw Error(await dError(response));
+  const d=await response.json();
+  const text=d.message+"：申请 "+dFormatAmount(d.requestedAmount)+(d.availableAmount!==null&&d.availableAmount!==undefined?"，可用余额 "+dFormatAmount(d.availableAmount):"")+(d.shortfall!==null&&d.shortfall!==undefined&&Number(d.shortfall)>0?"，缺口 "+dFormatAmount(d.shortfall):"");
+  dSetBudgetResult(text,d.allowed?"d-ok":"d-fail");
+ }catch(error){dSetBudgetResult(error.message||"预算校验失败","d-fail");}
+};
+el("d-budget-sync").onclick=async()=>{
+ const button=el("d-budget-sync");button.disabled=true;dSetBudgetResult("正在同步预算余额…","");
+ try{
+  const response=await fetch("/api/delivery/d/budget/sync",{method:"POST"});
+  if(!response.ok)throw Error(await dError(response));
+  const d=await response.json();
+  dSetBudgetResult("已同步 "+d.syncedCount+" 条预算余额到 "+(d.target||"飞书")+(d.syncedAt?"（"+new Date(d.syncedAt).toLocaleString("zh-CN")+"）":""),"d-ok");
+ }catch(error){dSetBudgetResult(error.message||"预算同步失败","d-fail");}
+ finally{button.disabled=false;}
+};
+el("reload").onclick = () => { load(); loadCatalog(); loadApprovals(); commonLoad(); if(activeModule==="ASSET")loadDModule(); if(activeModule==="BUDGET")loadDModule(); };
 switchModule("PROCUREMENT");
 commonLoad();setInterval(commonLoad,60000);

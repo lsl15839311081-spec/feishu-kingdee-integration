@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>茹翼航空 · 业务联通管理</title><link rel="stylesheet" href="/dashboard.css"><link rel="stylesheet" href="/delivery.css?v=20261221-status"><script defer src="/delivery.js?v=20261221-status"></script></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>茹翼航空 · 业务联通管理</title><link rel="stylesheet" href="/dashboard.css"><link rel="stylesheet" href="/delivery.css?v=20261221-d-module"><script defer src="/delivery.js?v=20261221-d-module"></script></head>
 <body><header class="topbar"><div class="brand"><span class="brand-icon">↔</span><div><strong>茹翼航空</strong><small>业务联通管理平台</small></div></div><div class="top-right"><span class="environment"><span class="dot"></span>金蝶测试账套</span></div></header>
 <main><div class="page-title"><div><h1>业务同步管理</h1><p class="subtitle">审批、金蝶单据与同步记录集中查看</p></div><button id="reload" class="secondary">刷新记录</button></div>
 <nav class="business-nav" aria-label="业务分类">
@@ -18,4 +18,44 @@
 <div class="table-scroll"><table><thead><tr><th>金蝶单号</th><th>状态</th><th>日期</th><th>物料 / 数量</th><th>飞书审批</th><th>最近同步</th></tr></thead><tbody id="catalog-records"></tbody></table></div>
 <div id="catalog-detail" class="result-message" role="status">点击单号查看明细</div></section>
 <details class="technical-details" data-view="PROCUREMENT"><summary>采购同步日志</summary><section class="panel records"><div class="panel-head"><div><h2>同步日志</h2><p>显示最近的真实接口调用记录</p></div></div><div class="table-scroll"><table><thead><tr><th>操作</th><th>结果</th><th>耗时(ms)</th><th>异常摘要</th><th>时间</th></tr></thead><tbody id="catalog-logs"></tbody></table></div></section></details><section class="panel records" data-view="INVENTORY" hidden><div class="panel-head"><div><h2>金蝶物料目录</h2><p>从真实金蝶物料主数据读取编码、组织及基本单位</p></div><button class="primary" id="material-refresh">同步物料</button></div><div class="table-scroll"><table><thead><tr><th>组织</th><th>物料编码</th><th>名称</th><th>基本单位</th><th>状态</th></tr></thead><tbody id="material-records"></tbody></table></div><p id="material-result" class="result-message" role="status"></p></section>
+<section class="panel records d-module-panel" data-view="ASSET" hidden>
+  <div class="panel-head"><div><h2>D 模块 · 固定资产卡片查询</h2><p>从金蝶测试账套读取真实资产卡片；组织编码默认使用 <code>ryhk.test</code></p></div><button class="primary" id="d-asset-cards-refresh" type="button">查询真实卡片</button></div>
+  <div class="catalog-toolbar"><label>关键字 <input id="d-asset-cards-keyword" type="search" placeholder="资产编码、卡片编号或名称"></label><span id="d-asset-cards-status" role="status">尚未查询</span></div>
+  <div class="table-scroll"><table><thead><tr><th>卡片编号</th><th>资产编码</th><th>资产名称</th><th>资产原值</th><th>组织</th><th>单据状态</th></tr></thead><tbody id="d-asset-cards-body"><tr><td colspan="6" class="empty">点击“查询真实卡片”读取金蝶资产卡片</td></tr></tbody></table></div>
+  <p id="d-asset-cards-result" class="result-message" role="status"></p>
+</section>
+<section class="panel records d-module-panel" data-view="ASSET" hidden>
+  <div class="panel-head"><div><h2>D 模块 · 固定资产审批字段校验</h2><p>按真实飞书控件 ID 解析领用、转移、处置字段并执行 D 模块业务校验</p></div><button class="secondary" id="d-asset-approvals-load" type="button">刷新校验</button></div>
+  <div class="table-scroll"><table><thead><tr><th>飞书审批编号</th><th>审批状态</th><th>同步阶段</th><th>D 字段校验</th><th>说明</th></tr></thead><tbody id="d-asset-approvals-body"><tr><td colspan="5" class="empty">正在读取资产审批…</td></tr></tbody></table></div>
+  <p id="d-asset-approvals-result" class="result-message" role="status"></p>
+</section>
+<details class="technical-details" data-view="ASSET" hidden>
+  <summary>D 模块 · 资产可见范围（演示数据）</summary>
+  <section class="panel">
+    <div class="panel-head"><div><h2>资产查询与可见范围</h2><p>只返回调用人所在部门的资产 + 在库且未分配责任人的资产；当前使用 D 模块 Mock 数据演示</p></div></div>
+    <div class="catalog-toolbar"><label>调用人部门编码 <input id="d-asset-visible-dept" type="text" value="DEPT001"></label><label>关键字 <input id="d-asset-visible-keyword" type="search" placeholder="编码、名称或型号"></label><button class="secondary" id="d-asset-visible-load" type="button">查询可见资产</button><span id="d-asset-visible-status" role="status"></span></div>
+    <div class="table-scroll"><table><thead><tr><th>资产编码</th><th>资产名称</th><th>型号</th><th>使用部门</th><th>责任人</th><th>是否在库</th></tr></thead><tbody id="d-asset-visible-body"><tr><td colspan="6" class="empty">输入调用人部门编码后点击“查询可见资产”</td></tr></tbody></table></div>
+    <p id="d-asset-visible-result" class="result-message" role="status"></p>
+  </section>
+</details>
+<section class="panel records d-module-panel" data-view="BUDGET" hidden>
+  <div class="panel-head"><div><h2>D 模块 · 预算余额查询</h2><p>可用余额 = 预算数 - 已占用 - 已发生。 <span id="d-budget-mode" class="d-mode-badge"></span></p></div><button class="secondary" id="d-budget-refresh" type="button">刷新余额</button></div>
+  <div class="table-scroll"><table><thead><tr><th>组织</th><th>部门</th><th>年度</th><th>期间</th><th>费用项目</th><th>项目</th><th>预算数</th><th>已占用</th><th>已发生</th><th>可用余额</th><th>币种</th></tr></thead><tbody id="d-budget-balances"><tr><td colspan="11" class="empty">正在读取预算余额…</td></tr></tbody></table></div>
+  <p id="d-budget-balances-result" class="result-message" role="status"></p>
+</section>
+<section class="panel records d-module-panel" data-view="BUDGET" hidden>
+  <div class="panel-head"><div><h2>D 模块 · 预算查询与校验</h2><p>按部门+费用项目或项目预算查询可用余额，并校验申请金额</p></div><button class="secondary" id="d-budget-sync" type="button">同步预算余额到飞书</button></div>
+  <div class="d-budget-grid">
+    <label>组织编码<input id="d-budget-org" type="text" value="ORG001"></label>
+    <label>部门编码<input id="d-budget-department" type="text" value="DEPT001"></label>
+    <label>预算年度<input id="d-budget-year" type="text" value="2026"></label>
+    <label>预算期间<input id="d-budget-period" type="text" value="2026-12"></label>
+    <label>费用项目<input id="d-budget-expense" type="text" value="TRAVEL"></label>
+    <label>项目编码<input id="d-budget-project" type="text" placeholder="项目预算时填写，例如 PRJ001"></label>
+    <label>申请金额<input id="d-budget-amount" type="text" value="3000"></label>
+    <label>币种<input id="d-budget-currency" type="text" value="CNY"></label>
+  </div>
+  <div class="d-budget-actions"><button class="secondary" id="d-budget-query" type="button">查询余额</button><button class="primary" id="d-budget-check" type="button">校验金额</button></div>
+  <p id="d-budget-result" class="result-message" role="status">按当前维度查询预算余额，或校验申请的预算金额。</p>
+</section>
 <section class="panel records" id="common-panel" hidden><div class="panel-head"><div><h2 id="common-title">审批记录</h2><p>查看已获取的真实审批，点击飞书审批编号可查看明细</p></div><button id="common-refresh" class="primary">读取审批</button></div><div class="table-scroll"><table><thead><tr><th>飞书审批编号</th><th>审批名称</th><th>来源</th><th>审批状态</th><th>同步状态</th><th>更新时间</th></tr></thead><tbody id="common-records"></tbody></table></div><p id="common-result" class="result-message" role="status"></p></section><dialog id="approval-dialog"><div class="dialog-header"><div><h2 id="dialog-title">审批明细</h2><p id="dialog-status"></p></div><button class="secondary" id="close-dialog" type="button">关闭</button></div><div id="dialog-fields"></div></dialog><footer><span>交付初版 · 测试环境</span><span>飞书通用版 · 金蝶 AI 星空</span></footer></main></body></html>

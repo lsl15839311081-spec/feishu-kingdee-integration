@@ -134,10 +134,70 @@ B/C 可以直接注入 `BudgetService` 调用 `check(BudgetQuery, amount, curren
 mvn test
 ```
 
-当前包含 `AssetsServiceTest`、`AssetCardQueryServiceTest`、`FeishuAssetFormAdapterTest`、`BudgetServiceTest`、`BudgetBalanceSyncServiceTest` 和 `AssetsIntegrationTest`，共 29 个 D 模块测试。覆盖旧样例兼容、飞书中文表单字段与多行明细、真实资产模板控件 ID 解析（含真实脱敏回调和详情包装）、中文申请类型别名（含“转移”）、转移/处置条件字段、资产编码/名称唯一匹配与歧义拒绝、资产可见范围筛选、非法字段、预算通过/不足/未找到/币种不一致、部门+费用项目维度、Mock 预算数据和预算同步，以及把 `assetsService::mapDocument` 传给 `ApprovalSync.receive` 后的建单与重复推送查回。
+当前包含 `AssetsServiceTest`、`AssetCardQueryServiceTest`、`FeishuAssetFormAdapterTest`、`BudgetServiceTest`、`BudgetBalanceSyncServiceTest`、`AssetsIntegrationTest`、`DModuleApiTest`、`DModuleApiHttpTest` 和 `RealAssetCardLookupTest`，共 37 个 D 模块测试（全量 79 个 Java 测试）。覆盖旧样例兼容、飞书中文表单字段与多行明细、真实资产模板控件 ID 解析（含真实脱敏回调和详情包装）、中文申请类型别名（含“转移”）、转移/处置条件字段、资产编码/名称唯一匹配与歧义拒绝、资产可见范围筛选、非法字段、预算通过/不足/未找到/币种不一致、部门+费用项目维度、Mock 预算数据和预算同步，以及把 `assetsService::mapDocument` 传给 `ApprovalSync.receive` 后的建单与重复推送查回。
 
 尚未实现：真实固定资产审批的转移/处置样例验证与真实建单、真实金蝶资产卡片/预算查询适配器、真实金蝶资产单据接口及 FormId、真实飞书写入和定时同步、项目预算工作单元管理。这些需要测试环境访问、甲方字段资料及三方联调后继续。
 
 ## A 集成联调补充（2026-12-20）
 
-已通过飞书审批后台及实际定义 API 核对固定资产模板 definitionCode 为 E111E742-A4C4-43AB-907D-75857CE6A925，并在测试飞书应用订阅；虚拟机飞书长连接已建立。真实控件及选项元数据见 [asset-template-fields.json](../examples/asset-template-fields.json)，其中数量为 input 字符串控件、明细为 fieldList、型号为关联多维表格的 radioV2、部门及责任人为对象/人员控件。已按该定义实现 `FeishuAssetFormAdapter` 控件 ID 解析，并用合成样例 `examples/feishu_asset.json` 及真实脱敏回调/实例详情样例 `examples/feishu_asset_callback.json` 验证；全量 Java 测试现为 48 项通过。此前历史实例查询返回零条、创建测试实例的部门映射失败（需实际 open_department_id）；现在已收到领用类真实脱敏样例，转移/处置真实样例仍待补充。所有原始详情仅存测试虚拟机。
+已通过飞书审批后台及实际定义 API 核对固定资产模板 definitionCode 为 E111E742-A4C4-43AB-907D-75857CE6A925，并在测试飞书应用订阅；虚拟机飞书长连接已建立。真实控件及选项元数据见 [asset-template-fields.json](../examples/asset-template-fields.json)，其中数量为 input 字符串控件、明细为 fieldList、型号为关联多维表格的 radioV2、部门及责任人为对象/人员控件。已按该定义实现 `FeishuAssetFormAdapter` 控件 ID 解析，并用合成样例 `examples/feishu_asset.json` 及真实脱敏回调/实例详情样例 `examples/feishu_asset_callback.json` 验证；当时全量 Java 测试为 48 项通过。此前历史实例查询返回零条、创建测试实例的部门映射失败（需实际 open_department_id）；现在已收到领用类真实脱敏样例，转移/处置真实样例仍待补充。所有原始详情仅存测试虚拟机。
+
+## 金蝶测试资产卡片联调（2026-12-21）
+
+目标是在测试组织 `ryhk` 中新增一张专用固定资产卡片，为转移、处置审批的资产匹配提供可查询样本。
+
+计划测试数据（尚未正式建卡）：
+
+| 字段 | 值 |
+| --- | --- |
+| 所属组织 | `ryhk` |
+| 资产名称 | 飞书金蝶联调测试资产 |
+| 数量 | 1 |
+| 备注 | 仅用于飞书金蝶 D 模块转移、处置接口联调测试，不作为正式业务资产使用。 |
+
+测试机真实 API 验证结果：
+
+- `POST /kapi/v2/fa/fa_asset_card/getList`，请求 `data.org_number=ryhk`，返回 HTTP 200、`status=true`、`errorCode=0`，`totalCount=0`。
+- `POST /kapi/v2/fa/fa_asset_card/add` 已进入接口参数校验，返回 HTTP 200、`status=false`、`errorCode=400`。仅提供组织、资产名称、数量及备注时，提示以下字段必填：`originmethod_number`、`originmethod_name`、`isstoraged`、`realaccountdate`、`assetunit_number`、`number`、`usestatus_number`、`unit_number`、`finentry`、`billno`、`storeplace_number`、`assetcat_number`、`headusedept_number`。
+- `POST /kapi/v2/fa/fa_assetcategory/getList` 和 `POST /kapi/v2/fa/fa_storeplace/getList` 均能返回记录；具体候选编码及其在 `ryhk` 的适用性待确认。
+- 其他组织的资产卡片详情可以返回财务分录字段 `fin_originalval`、`fin_accumdepre`、`fin_networth`、`fin_policy_name`，其值不能直接作为 `ryhk` 的建卡财务参数。
+- 新增尝试完成后重新查询 `ryhk`，`totalCount=0`，尚未创建资产卡片。当前金蝶网页登录账号不可用，测试 API 授权仍有效。需从该账套确定有效的取得方式、使用状态、计量单位、使用部门、资产政策与财务分录等必填资料，再提交创建并回查验证。
+
+后续验收以 `ryhk` 中实际可查询、具有唯一资产编码且满足转移/处置业务状态要求的卡片为准。本文只记录脱敏接口和测试结果。
+### 测试卡片已建卡并审核（后续真实回查）
+
+用户在金蝶测试账套完成专用资产卡片的保存、审核。测试机通过真实金蝶 API 精确回查：卡片编号及资产编码 `ryhk.tes0DZSB_000007`，资产名称 `飞书金蝶联调测试资产`，数量 1，资产类别电子设备，使用部门运营管理中心，存放地点办公室，在库资产 `true`，资产原值及净值 1.00，会计政策为中国准则会计政策，预计使用期间 36 个月。
+
+| 请求 | HTTP / 业务结果 | 数据 |
+| --- | --- | --- |
+| `POST /kapi/v2/fa/fa_asset_card/getList`，`data.org_number=ryhk` | 200 / 0 | `totalCount=0` |
+| 同接口，`data.org_number=ryhk.test` | 200 / 0 | `totalCount=7`，精确命中测试卡片 1 张 |
+| `POST /kapi/v2/fa/fa_asset_card/query`，传 `pageNo`、`pageSize` 及 `data.id`、`data.org_number=ryhk.test` | 200 / 0 | 详情 1 条，`billstatus=C`（已审核），`bizstatus=READY` |
+
+目前应使用实际组织编码 `ryhk.test` 进行后续联调。详情回查发现卡片 `remark` 为空，卡片联调用途在本节明确记录，未修改已审核卡片。
+
+创建接口参数实测补充：`assetunit_number` 为货主组织编码，`org_number` 为资产组织编码，均传 `ryhk.test` 后进入下一步会计政策校验。`finentry` 为财务分录数组，接口必填 `fin_finaccountdate`、`fin_policy_number`、`fin_preusingamount`，只传会计政策名称会返回 `603`（会计政策不存在）。已通过详情确认财务分录字段 `fin_policy_name`、`fin_originalval`、`fin_networth`、`fin_preusingamount`；新增所需会计政策编码仍待获取。用户已通过界面建卡，本轮不再重复创建。
+
+使用实际组织编码复验后续接口：
+
+- `POST /kapi/v2/fa/fa_change_dept/getList` 仍返回 `DubboServiceLookup`、`Duplicate key org.number`；`/query` 返回 `603`（缺少资产变更单自身的 `id`）。清理申请单的候选查询路径仍返回 404 / `2530`，需正式 API 配置。
+- 飞书使用真实卡片编码提交两类测试审批均返回 `1390001`（部门控件值无法映射）。通讯录部门详情接口返回 HTTP 403 / `40004`（`no dept authority error`）；用户详情虽返回成功，但无部门 ID 字段。需补部门可见范围及人员部门读取权限。两笔审批均未创建成功。
+- 卡片本身已通过回查，作为后续转移及处置的有效资产匹配样本。真实资产变更、清理单据及飞书审批流程验收仍待接口修复和授权。
+
+## 业务联通管理平台中的 D 模块功能（2026-12-21）
+
+平台 `delivery.html` 的 **固定资产** 和 **预算管理** 页签已增加 D 模块专属区域，后端由 `DModuleApi`（预算/资产可见范围）和 `DModuleRealApi`（真实金蝶资产卡片查询）提供支持：
+
+- **固定资产页签**
+  - 查询真实金蝶资产卡片：`GET /api/delivery/d/assets/cards?keyword=...`，通过真实测试传输调用 `/v2/fa/fa_asset_card/getList`，默认组织编码为 `ryhk.test`；展示卡片编号、资产编码、名称、原值、组织、单据状态及数量。
+  - 固定资产审批字段校验：对真实资产审批调用 `/api/delivery/common/approvals/{instanceId}/preview`，显示 D 模块解析出的申请类型（领用/转移/处置）、明细行数、字段校验阶段和说明。
+  - 资产可见范围：`POST /api/delivery/d/assets/visible`，调用 `AssetCardQueryService.findVisible`，只返回本部门资产 + 在库且未分配责任人的资产。当前使用 Mock 资产，页面明确标注“演示数据”。
+- **预算管理页签**
+  - 预算余额目录：`GET /api/delivery/d/budget/balances`，返回 `BudgetBalanceCatalog` 中全部预算维度、预算数/已占用/已发生/可用余额和币种，并返回 `mock` 标记。
+  - 预算余额查询：`POST /api/delivery/d/budget/query`，按组织、部门、年度、期间、费用项目、项目编码查询。
+  - 预算校验：`POST /api/delivery/d/budget/check`，返回 `allowed`、`availableAmount`、`shortfall`、`message`。
+  - 预算同步：`POST /api/delivery/d/budget/sync`，调用 `BudgetBalanceSyncService.sync`；当前在 Mock 模式下写入内存中的飞书预算选项，返回同步条数和时间。
+  - 页面会显示 **“当前为 Mock 模拟预算（真实金蝶预算未接入）”**，不把模拟余额伪装成真实余额。
+- 新增 `DModuleApiTest`、`DModuleApiHttpTest`、`RealAssetCardLookupTest` 三个测试类，覆盖预算目录/查询/校验/同步、资产可见范围、真实卡片响应解析和关键词过滤。D 模块测试数增至 37，全量 Java 测试 79 项。
+
+平台当前仍不伪造尚未获得的金蝶写入结果：资产申请单、资产变更单、清理申请单的真实建单仍需对应接口开放；真实预算方案与余额数据尚未接入，因此预算页面保持明显的 Mock 标识。
