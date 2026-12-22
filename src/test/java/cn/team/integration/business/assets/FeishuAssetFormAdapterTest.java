@@ -142,6 +142,44 @@ class FeishuAssetFormAdapterTest {
                 .containsEntry("model", "台式机-RTX pro 2000 16G"));
     }
 
+    @Test
+    void fallsBackToCurrentTemplateLabelsWhenWidgetIdsChange() throws Exception {
+        ObjectNode changed = (ObjectNode) sample();
+        renameIds(changed);
+        for (JsonNode control : changed.path("form")) {
+            if (!"明细".equals(control.path("name").asText())) continue;
+            for (JsonNode row : control.path("value")) {
+                for (JsonNode cell : row) {
+                    if ("数量".equals(cell.path("name").asText()))
+                        ((ObjectNode) cell).put("name", "本次申请数量");
+                }
+            }
+        }
+
+        Approval approval = adapter.normalize(changed, null);
+        assertThat(approval.fields())
+                .containsEntry("actionType", "转移")
+                .containsEntry("necessity", "部门调整");
+        DocumentRequest request = assets.mapDocument(approval);
+        assertThat(request.lines()).singleElement().satisfies(asset -> {
+            assertThat(asset)
+                    .containsEntry("assetCode", "FA001")
+                    .containsEntry("assetName", "Laptop")
+                    .containsEntry("model", "MODEL-A")
+                    .containsEntry("quantity", 1)
+                    .containsEntry("modelRemark", "无");
+        });
+    }
+
+    private static void renameIds(JsonNode node) {
+        if (node.isObject()) {
+            ObjectNode object = (ObjectNode) node;
+            if (object.path("id").isTextual())
+                object.put("id", "new-" + object.path("id").asText());
+        }
+        for (JsonNode child : node) renameIds(child);
+    }
+
     private JsonNode sample() throws Exception {
         return json.readTree(Files.readString(Path.of("examples", "feishu_asset.json")));
     }

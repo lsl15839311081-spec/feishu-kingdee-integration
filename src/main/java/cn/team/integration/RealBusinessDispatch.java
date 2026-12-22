@@ -140,7 +140,9 @@ class RealBusinessDispatch {
                 outcome=dispatchFinance(approval, outcome);
             }
         } catch (IllegalArgumentException ex) {
-            outcome=new Outcome("NEEDS_MAPPING","审批字段无法完成业务校验",Map.of());
+            String detail=ex.getMessage();
+            outcome=new Outcome("NEEDS_MAPPING",detail==null||detail.isBlank()
+                    ?"审批字段无法完成业务校验":"审批字段无法完成业务校验："+detail,Map.of());
         } catch (Exception ex) {
             outcome=new Outcome("FAILED","业务验证失败: "+ex.getClass().getSimpleName(),Map.of());
         }
