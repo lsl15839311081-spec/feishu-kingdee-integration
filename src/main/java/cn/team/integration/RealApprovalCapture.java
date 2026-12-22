@@ -1,7 +1,9 @@
 package cn.team.integration;
 
+import cn.team.integration.business.finance.FinanceService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.*;
@@ -18,14 +20,20 @@ class RealApprovalCapture {
     private final EnterpriseApiClient api;
     private final JdbcTemplate db;
     private final ObjectMapper json;
+    private final FinanceService finance;
+    @Value("${integration.real-test.finance-auto-save-draft:false}")
+    private boolean autoSaveExpenseDraft;
+    @Value("${integration.real-test.finance-ocr-executable:}")
+    private String financeOcrExecutable;
 
     private final String purchaseTemplate;
 
-    RealApprovalCapture(EnterpriseApiClient api, JdbcTemplate db, ObjectMapper json,
+    RealApprovalCapture(EnterpriseApiClient api, JdbcTemplate db, ObjectMapper json, FinanceService finance,
                         @Value("${integration.real-test.purchase-template:D5E955E3-2E7A-4202-8963-C352F45AE7F5}") String purchaseTemplate) {
         this.api = api;
         this.db = db;
         this.json = json;
+        this.finance = finance;
         this.purchaseTemplate = purchaseTemplate;
     }
 
@@ -68,6 +76,10 @@ class RealApprovalCapture {
                         updated_at=CURRENT_TIMESTAMP
                         """,id,code,business,applicant,approval.path("status").asText(),approval.toString());
                     count++;
+                    if (autoSaveExpenseDraft && "EXPENSE".equals(business)
+                            && "APPROVED".equals(approval.path("status").asText())) {
+                        saveExpenseDraft(id, approval);
+                    }
                 }
                 finish(task,attempt,"VERIFIED",null);
                 results.add(Map.of("template",code,"business",business,"count",count,"success",true));
@@ -77,6 +89,18 @@ class RealApprovalCapture {
             }
         }
         return results;
+    }
+
+    private void saveExpenseDraft(String id, JsonNode approval) throws InterruptedException {
+        try {
+            new RealFinancePreview(api, finance, json, id).saveCapturedExpense(approval, financeOcrExecutable);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw interrupted;
+        } catch (Exception ex) {
+            LoggerFactory.getLogger(RealApprovalCapture.class)
+                    .warn("Finance test draft could not be confirmed for approval {}", id, ex);
+        }
     }
 
     private void finish(long task,int attempt,String state,String error) {

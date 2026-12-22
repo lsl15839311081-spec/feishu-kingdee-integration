@@ -143,3 +143,5 @@
 只读预览默认保持开启条件不变。确认测试账套已发布普通费用报销单暂存和查询接口后，才能为首笔 1 元人民币会议／培训样单配置 `kingdeeDraft`。该配置要包含 `allowedInstance`、实际暂存 `path`、已验证的 `draftStatus`、`sourcePointer`，以及 `draftOnlyConfirmed` 和 `uniqueSourceConfirmed`。还需配置 `request` 保存请求模板、`headerFields` 表头映射、`linesPointer` 明细数组位置、`lineTemplate` 单行模板和 `lineFields` 明细映射。映射键是 B 字段名，值是指向模板内已有字段的 JSON Pointer。表头必须绑定 `source`，明细必须绑定 `expenseItemCode` 和 `amount`。模板中的测试部门、收款人和税额按金蝶确认值配置。
 
 同时保留 `kingdeeReadback.expenseItems`、`kingdeeReadback.documents`，并仅在单次联调启动时传入 `--integration.real-test.finance-save-draft=true`。程序限制目标为金蝶测试域名，限制为配置的单笔 1 元人民币会议／培训审批，保存前后回查并核对来源。保存配置留在测试环境。内置测试面板的暂存与回查已经验证，项目测试应用使用真实飞书样单的完整运行需要单独验证。
+
+要从审批采集触发暂存，在测试环境的凭据目录配置 `finance-preview.json`，并给应用增加 `--integration.real-test.finance-auto-save-draft=true`。采集到已通过的费用报销审批后，程序对配置允许的会议／培训样单执行同一套校验、暂存和回查。手动刷新与定时采集共用该流程。交付页的「核对金额」继续执行只读回查。

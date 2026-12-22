@@ -23,7 +23,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
-/** Opt-in, read-only validation of a finance approval against test mapping rules. */
+/** Validation and opt-in draft saving for test finance approvals. */
 @Component
 @ConditionalOnProperty(name = {"integration.real-test.enabled", "integration.real-test.finance-preview"},
         havingValue = "true")
@@ -52,7 +52,25 @@ class RealFinancePreview implements ApplicationRunner {
         if (!rules.isObject() || rules.isEmpty()) {
             throw new IllegalArgumentException("Configure finance-preview.json");
         }
-        JsonNode approval = api.readApproval(instanceId);
+        process(api.readApproval(instanceId), rules, ocrExecutable,
+                List.of("true").equals(args.getOptionValues("integration.real-test.finance-save-draft")));
+    }
+
+    void saveCapturedExpense(JsonNode approval, String ocrExecutable) throws Exception {
+        if (!"APPROVED".equals(approval.path("status").asText())) return;
+        var rules = rules();
+        var rule = rules.path(approval.path("approval_code").asText());
+        if (!"MEETING_TRAINING".equals(rule.path("type").asText())
+                || !instanceId.equals(rule.path("kingdeeDraft").path("allowedInstance").asText())) {
+            return;
+        }
+        if (!api.pointsToKingdeeTestAccount()) {
+            throw new IllegalStateException("Finance draft saving requires the Kingdee test account");
+        }
+        process(approval, rules, ocrExecutable, true);
+    }
+
+    private void process(JsonNode approval, JsonNode rules, String ocrExecutable, boolean saveDraft) throws Exception {
         var document = preview(approval, rules);
         JsonNode rule = rules.path(approval.path("approval_code").asText());
         if (rule.has("invoiceAttachmentControlIds")) {
@@ -92,7 +110,7 @@ class RealFinancePreview implements ApplicationRunner {
         if (rule.has("kingdeeReadback")) {
             document = verifyKingdeeLookups(document, rule.path("kingdeeReadback"));
         }
-        if (List.of("true").equals(args.getOptionValues("integration.real-test.finance-save-draft"))) {
+        if (saveDraft) {
             saveTestDraft(document, rule);
         }
         LoggerFactory.getLogger(RealFinancePreview.class).info(

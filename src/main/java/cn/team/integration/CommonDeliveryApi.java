@@ -79,14 +79,18 @@ class CommonDeliveryApi {
         } catch (IllegalArgumentException invalidMapping) {
             return Map.of("state", "INVALID_FIELDS");
         }
-        if (!api.pointsToKingdeeTestAccount() || !lookup.isObject()) {
+        if (!api.pointsToKingdeeTestAccount()) {
+            return Map.of("state", document.businessType() == Models.Business.PAYMENT
+                    ? "PAYMENT_FIELDS_MAPPED" : "KINGDEE_TEST_ACCOUNT_REQUIRED");
+        }
+        if (!lookup.isObject()) {
             return Map.of("state", document.businessType() == Models.Business.PAYMENT
                     ? "PAYMENT_FIELDS_MAPPED" : "PENDING");
         }
         var amount = new BigDecimal(document.fields().get("amount").toString());
         try {
             return new RealFinanceKingdeeDocuments(api, json).find(document.instanceId(), amount, lookup)
-                    .map(match -> Map.of("state", "MATCHED"))
+                    .map(match -> Map.of("state", "MATCHED", "documentNo", match.number()))
                     .orElseGet(() -> Map.of("state", "NO_DOCUMENT"));
         } catch (RealFinanceKingdeeDocuments.AmountMismatch mismatch) {
             return Map.of("state", "AMOUNT_MISMATCH");

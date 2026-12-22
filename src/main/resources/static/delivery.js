@@ -119,6 +119,7 @@ let activeModule = "PROCUREMENT", commonApprovals = [];
 const financeChecks = new Map();
 const financeCheckLabels = {
  PENDING: "待配置金蝶查询",
+ KINGDEE_TEST_ACCOUNT_REQUIRED: "待配置金蝶测试账套地址",
  MAPPING_PENDING: "待配置飞书字段映射",
  INVALID_FIELDS: "飞书字段缺失或格式不符",
  PAYMENT_FIELDS_MAPPED: "飞书字段已核验 · 待接金蝶付款申请接口",
