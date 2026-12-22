@@ -136,11 +136,7 @@ function switchModule(module) {
   button.classList.toggle("active", active);
   button.setAttribute("aria-pressed", active);
  });
- // The delivery platform only exposes verified real-data panels.
- document.querySelectorAll("[data-view]").forEach(section => {
-  const mockOnly = section.querySelector("#d-asset-visible-dept, #d-budget-balances, #d-budget-check");
-  section.hidden = Boolean(mockOnly) || section.dataset.view !== module;
- });
+ document.querySelectorAll("[data-view]").forEach(section => section.hidden = section.dataset.view !== module);
  el("module-title").textContent = modules[module][0];
  el("module-note").textContent = modules[module][1];
  el("common-panel").hidden = module === "PROCUREMENT";
@@ -281,7 +277,9 @@ function loadDModule(){
  if(activeModule==="ASSET"){
   loadDAssetCards();
   loadDAssetApprovals();
-
+  loadDAssetVisible();
+ } else if(activeModule==="BUDGET"){
+  loadDBudgets();
  }
 }
 let dAssetApprovalRequest=0;
