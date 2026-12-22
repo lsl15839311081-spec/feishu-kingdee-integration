@@ -119,6 +119,9 @@ let activeModule = "PROCUREMENT", commonApprovals = [];
 const financeChecks = new Map();
 const financeCheckLabels = {
  PENDING: "待配置金蝶查询",
+ MAPPING_PENDING: "待配置飞书字段映射",
+ INVALID_FIELDS: "飞书字段缺失或格式不符",
+ PAYMENT_FIELDS_MAPPED: "飞书字段已核验 · 待接金蝶付款申请接口",
  MATCHED: "金蝶金额已核对",
  NO_DOCUMENT: "金蝶未查到对应单据",
  AMOUNT_MISMATCH: "金蝶金额不一致",
@@ -151,13 +154,13 @@ function renderCommonApprovals() {
   td(row, "真实飞书");
   td(row, approvalState(x.approval_status));
   const sync = td(row, "已读取 · 待金蝶建单验证");
-  if (activeModule === "EXPENSE" && x.approval_status === "APPROVED") {
+  if (["EXPENSE", "PAYMENT"].includes(activeModule) && x.approval_status === "APPROVED") {
    const status = financeChecks.get(x.instance_id);
    const label = document.createElement("span");
    label.textContent = status?.pending ? "正在核对…" : financeCheckLabels[status?.state] || "待核对";
    const check = document.createElement("button");
    check.className = "record-link";
-   check.textContent = "核对金额";
+   check.textContent = activeModule === "PAYMENT" ? "核验字段" : "核对金额";
    check.disabled = status?.pending === true;
    check.onclick = () => checkFinanceAmount(x.instance_id);
    sync.replaceChildren(label, " ", check);

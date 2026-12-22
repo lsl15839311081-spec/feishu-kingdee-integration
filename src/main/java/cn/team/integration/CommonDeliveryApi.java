@@ -56,9 +56,10 @@ class CommonDeliveryApi {
             return Map.of("business", "ASSET", "action", "REQUISITION", "lineCount", document.lines().size(),
                     "stage", "READ_ONLY_MAPPING_VERIFIED");
         }
-        var rules = api.config("finance-preview.json");
+        var preview = new RealFinancePreview(api, finance, json, instanceId);
+        var rules = preview.rules();
         if (!rules.has(code)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No real finance mapping");
-        var document = new RealFinancePreview(api, finance, json, instanceId).preview(raw, rules);
+        var document = preview.preview(raw, rules);
         return Map.of("business", document.businessType(), "lineCount", document.lines().size(),
                 "amount", document.fields().get("amount"), "stage", "READ_ONLY_MAPPING_VERIFIED");
     }
@@ -66,14 +67,21 @@ class CommonDeliveryApi {
 
     @GetMapping("/approvals/{instanceId}/finance-check")
     Map<String, String> checkFinance(@PathVariable String instanceId) throws Exception {
-        if (!api.pointsToKingdeeTestAccount()) return Map.of("state", "PENDING");
-        var rules = api.config("finance-preview.json");
+        var preview = new RealFinancePreview(api, finance, json, instanceId);
+        var rules = preview.rules();
         var raw = api.readApproval(instanceId);
-        var lookup = rules.path(raw.path("approval_code").asText()).path("kingdeeReadback").path("documents");
-        if (lookup.isMissingNode()) return Map.of("state", "PENDING");
-        var document = new RealFinancePreview(api, finance, json, instanceId).preview(raw, rules);
-        if (document.businessType() != Models.Business.EXPENSE) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Expected an expense approval");
+        var rule = rules.path(raw.path("approval_code").asText());
+        if (rule.isMissingNode()) return Map.of("state", "MAPPING_PENDING");
+        var lookup = rule.path("kingdeeReadback").path("documents");
+        Models.DocumentRequest document;
+        try {
+            document = preview.preview(raw, rules);
+        } catch (IllegalArgumentException invalidMapping) {
+            return Map.of("state", "INVALID_FIELDS");
+        }
+        if (!api.pointsToKingdeeTestAccount() || !lookup.isObject()) {
+            return Map.of("state", document.businessType() == Models.Business.PAYMENT
+                    ? "PAYMENT_FIELDS_MAPPED" : "PENDING");
         }
         var amount = new BigDecimal(document.fields().get("amount").toString());
         try {

@@ -11,6 +11,10 @@
     <resources>
       <resource><directory>src/main/resources</directory></resource>
       <resource>
+        <directory>examples</directory>
+        <includes><include>finance-preview.example.json</include></includes>
+      </resource>
+      <resource>
         <directory>examples/simulated-approval-samples</directory>
         <targetPath>static/simulated-approval-samples</targetPath>
         <includes><include>expense-travel.json</include><include>payment.json</include><include>purchase-second.json</include></includes>
