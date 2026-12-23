@@ -28,7 +28,7 @@ import org.springframework.core.io.ClassPathResource;
 @ConditionalOnProperty(name = {"integration.real-test.enabled", "integration.real-test.finance-preview"},
         havingValue = "true")
 class RealFinancePreview implements ApplicationRunner {
-    private static final String EXPENSE_API = "/v2/bo13/em/er_dailyreimbursbill/b_finance_test_bill_";
+    private static final String EXPENSE_API = "/v2/bo13/em/er_dailyreimbursebill/b_finance_test_bill_";
     static final String EXPENSE_SAVE = EXPENSE_API + "save";
     static final String EXPENSE_QUERY_SOURCE = EXPENSE_API + "query_trd";
     private static final String EXPENSE_QUERY_NUMBER = EXPENSE_API + "query";

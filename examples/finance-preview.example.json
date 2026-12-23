@@ -3,7 +3,7 @@
     "type": "MEETING_TRAINING",
     "currency": "CNY",
     "kingdeeDraft": {
-      "path": "/v2/bo13/em/er_dailyreimbursbill/b_finance_test_bill_save",
+      "path": "/v2/bo13/em/er_dailyreimbursebill/b_finance_test_bill_save",
       "allowedInstance": "",
       "draftStatus": "A",
       "sourcePointer": "/data/trdbizno",

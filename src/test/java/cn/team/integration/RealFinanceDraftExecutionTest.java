@@ -35,8 +35,8 @@ class RealFinanceDraftExecutionTest {
     @Test
     void savesExpenseUsingVerifiedFieldsAndReconcilesBySourceAndNumber() throws Exception {
         String code = "A03BA632-F22F-4788-A211-C75BCF8133CB";
-        String querySource = "/v2/bo13/em/er_dailyreimbursbill/b_finance_test_bill_query_trd";
-        String queryNumber = "/v2/bo13/em/er_dailyreimbursbill/b_finance_test_bill_query";
+        String querySource = "/v2/bo13/em/er_dailyreimbursebill/b_finance_test_bill_query_trd";
+        String queryNumber = "/v2/bo13/em/er_dailyreimbursebill/b_finance_test_bill_query";
         when(api.pointsToKingdeeTestAccount()).thenReturn(true);
         var approval = (ObjectNode) json.readTree("""
                 {"instance_code":"TEST-INSTANCE","status":"APPROVED","serial_number":"202601010001",
@@ -84,7 +84,7 @@ class RealFinanceDraftExecutionTest {
         assertEquals(Map.of("state", "AMOUNT_MISMATCH"), delivery.checkFinance(INSTANCE));
         runner.run(new DefaultApplicationArguments(WRITE));
 
-        verify(api).saveKingdee("/v2/bo13/em/er_dailyreimbursbill/b_finance_test_bill_save", json.readTree("""
+        verify(api).saveKingdee("/v2/bo13/em/er_dailyreimbursebill/b_finance_test_bill_save", json.readTree("""
                 {"pageSize":10,"pageNo":1,"data":{"bizdate":"2026-01-01","description":"差旅培训",
                  "applier_number":"EMP-1","costcompany_number":"CO-1","trdbizno":"202601010001",
                  "expenseentryentity":[{"expenseamount":"12.5","orientryamount":"11.0","expenseitem_number":"ITEM-1"}]}}
