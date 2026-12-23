@@ -61,8 +61,8 @@ public class EnterpriseApiClient {
 
     /** Diagnostic call for the temporary read-only D-module contract probe. */
     JsonNode probeKingdee(String path,Object body) throws Exception {
-        if(path==null||!path.matches("/kapi/v[23]/(?:fa|kmeta)/[A-Za-z0-9_/-]+"))
-            throw new IllegalArgumentException("Only Kingdee fa/kmeta paths can be probed");
+        if(path==null||!path.matches("/kapi/v[23]/(?:fa|kmeta|bo13)/[A-Za-z0-9_/-]+"))
+            throw new IllegalArgumentException("Only Kingdee fa/kmeta/bo13 paths can be probed");
         var builder=HttpRequest.newBuilder(URI.create(kingdee+path)).timeout(Duration.ofSeconds(25))
                 .header("Content-Type","application/json");
         kingdeeHeaders().forEach(builder::header);
@@ -77,8 +77,8 @@ public class EnterpriseApiClient {
 
     /** Diagnostic GET call for the temporary read-only D-module contract probe. */
     JsonNode probeKingdeeGet(String path) throws Exception {
-        if(path==null||!path.matches("/kapi/v[23]/(?:fa|kmeta)/[A-Za-z0-9_/-]+(?:\\?[A-Za-z0-9_=.&%+\\-]+)?"))
-            throw new IllegalArgumentException("Only Kingdee fa/kmeta paths can be probed");
+        if(path==null||!path.matches("/kapi/v[23]/(?:fa|kmeta|bo13)/[A-Za-z0-9_/-]+(?:\\?[A-Za-z0-9_=.&%+\\-]+)?"))
+            throw new IllegalArgumentException("Only Kingdee fa/kmeta/bo13 paths can be probed");
         var builder=HttpRequest.newBuilder(URI.create(kingdee+path)).timeout(Duration.ofSeconds(25)).GET();
         kingdeeHeaders().forEach(builder::header);
         var response=client.send(builder.build(),HttpResponse.BodyHandlers.ofString());
@@ -92,8 +92,11 @@ public class EnterpriseApiClient {
     JsonNode kingdeeCall(String path,Map<String,String> headers,Object body) throws Exception {
         if(!path.matches("/v2/[A-Za-z0-9_/-]+")) throw new IllegalArgumentException("Invalid Kingdee API path");
         JsonNode result=post(kingdee+"/kapi"+path,body,headers);
-        if(!result.path("status").asBoolean())
-            throw new IllegalStateException("金蝶接口失败: "+result.path("errorCode").asText());
+        if(!result.path("status").asBoolean()) {
+            String message=result.path("message").asText("");
+            throw new IllegalStateException("金蝶接口失败: "+result.path("errorCode").asText()
+                    +(message.isBlank()?"":" - "+message));
+        }
         return result;
     }
 

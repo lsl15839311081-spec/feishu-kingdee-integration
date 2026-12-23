@@ -70,8 +70,14 @@ class RealBusinessDispatch {
             case ASSET -> {
                 var normalized=assetAdapter.normalize(approval,null);
                 AssetAction action=AssetAction.parse(Objects.toString(normalized.fields().get("actionType"),""));
+                if (action==AssetAction.DISPOSAL) {
+                    Object assetLines=normalized.fields().get("assets");
+                    int lineCount=assetLines instanceof List<?> list ? list.size() : 0;
+                    yield new Outcome("AWAITING_ERP", "已通过字段校验，待金蝶清理申请单写入",
+                            withMappingStatus(Map.of("business",business.name(),"action",action.name(),"lineCount",lineCount), approval, ""));
+                }
                 if (action!=AssetAction.REQUISITION) {
-                    yield new Outcome("AWAITING_ERP", "资产转移或处置需真实资产卡片及目标单据接口",
+                    yield new Outcome("AWAITING_ERP", "资产转移需真实资产卡片及资产变更单接口",
                             withMappingStatus(Map.of("business",business.name(),"action",action.name()), approval, ""));
                 }
                 var doc=assets.mapDocument(normalized);
@@ -151,6 +157,10 @@ class RealBusinessDispatch {
             if ((business==Business.EXPENSE || business==Business.PAYMENT) && "AWAITING_ERP".equals(outcome.stage())) {
                 outcome=dispatchFinance(approval, outcome);
             }
+            if (business==Business.ASSET && "AWAITING_ERP".equals(outcome.stage())
+                    && "DISPOSAL".equals(outcome.result().get("action"))) {
+                outcome=dispatchAssetDisposal(approval,outcome);
+            }
         } catch (IllegalArgumentException ex) {
             String detail=ex.getMessage();
             outcome=new Outcome("NEEDS_MAPPING",detail==null||detail.isBlank()
@@ -173,5 +183,40 @@ class RealBusinessDispatch {
         var task=db.queryForMap("SELECT id,retry_count FROM sync_task WHERE task_key=?",key);
         db.update("INSERT INTO sync_log(task_id,attempt_no,operation,outcome,error_message) VALUES(?,?,?,?,?)",
                 task.get("id"),task.get("retry_count"),"REAL_BUSINESS_DISPATCH",outcome.stage(),outcome.reason());
+    }
+
+    private Outcome dispatchAssetDisposal(JsonNode approval, Outcome pending) {
+        try {
+            var normalized=assetAdapter.normalize(approval,null);
+            var codes=codes(approval,"");
+            if (codes.organizationCode().isBlank() || codes.applicantCode().isBlank()) {
+                return new Outcome("NEEDS_MAPPING", "缺少金蝶组织或申请人真实映射", pending.result());
+            }
+            var payload=RealAssetClearanceDocuments.buildSaveRequest(normalized,codes,
+                    java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")));
+            var documents=new RealAssetClearanceDocuments(api,json);
+            var saved=documents.saveAndReadback(approval.path("instance_code").asText(),payload);
+            db.update("""
+                INSERT INTO document_relation(instance_id,kingdee_organization_code,kingdee_form_id,document_no,document_status)
+                VALUES(?,?,?,?,?)
+                ON DUPLICATE KEY UPDATE document_status=VALUES(document_status),updated_at=CURRENT_TIMESTAMP
+                """,approval.path("instance_code").asText(),codes.organizationCode(),
+                    RealAssetClearanceDocuments.FORM_ID,saved.billNo(),saved.status());
+            var details=new LinkedHashMap<>(pending.result());
+            details.put("documentNo",saved.billNo());
+            details.put("documentStatus",saved.status());
+            return new Outcome("VERIFIED","金蝶清理申请单已保存并回查核对",details);
+        } catch (IllegalArgumentException invalid) {
+            String detail=invalid.getMessage();
+            return new Outcome("NEEDS_MAPPING",detail==null||detail.isBlank()
+                    ?"处置字段无法完成金蝶清理申请单校验":"处置字段无法完成金蝶清理申请单校验："+detail,pending.result());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return new Outcome("FAILED","金蝶清理申请单写入被中断",pending.result());
+        } catch (Exception error) {
+            String detail=error.getMessage();
+            return new Outcome("FAILED","金蝶清理申请单写入或回查未通过："
+                    +(detail==null||detail.isBlank()?error.getClass().getSimpleName():detail),pending.result());
+        }
     }
 }
