@@ -139,7 +139,9 @@ public class FinanceService {
                     throw new IllegalArgumentException("A travel detail must have a positive subtotal");
                 }
                 copyOptionalText(input, detail, "departureDate", "departureLocation", "arrivalDate",
-                        "arrivalLocation", "transportMethod");
+                        "arrivalLocation", "transportMethod", "expenseItem", "expenseItemCode", "expenseDate");
+                copyOptionalAmounts(input, detail, "amountExcludingTax", "taxAmount", "taxRate");
+                detail.put("amount", subtotal);
                 if (input.containsKey("travelerCount")) {
                     BigDecimal count = positiveAmount(input.get("travelerCount"));
                     if (count.stripTrailingZeros().scale() > 0) {

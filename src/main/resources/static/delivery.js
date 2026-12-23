@@ -124,8 +124,14 @@ const financeCheckLabels = {
  INVALID_FIELDS: "飞书字段缺失或格式不符",
  PAYMENT_FIELDS_MAPPED: "飞书字段已核验 · 待接金蝶付款申请接口",
  MATCHED: "金蝶金额已核对",
- NO_DOCUMENT: "金蝶未查到对应单据",
- AMOUNT_MISMATCH: "金蝶金额不一致",
+ PUSHED_CREATED: "建单回查成功",
+ PUSHED_ALREADY: "已推送金蝶 · 复用单据",
+ INVOICE_DUPLICATE: "发票重复，未推送",
+ INVOICE_UNREADABLE: "发票号无法识别，未推送",
+ AMOUNT_MISMATCH: "金额与金蝶单据不一致",
+ PUSH_FAILED: "推送失败，待重试",
+ NO_DOCUMENT: "未推送（自动推送开关未开启）",
+ BUDGET_INSUFFICIENT: "预算不足，未推送",
  ERROR: "暂时无法核对"
 };
 function switchModule(module) {
@@ -154,17 +160,29 @@ function renderCommonApprovals() {
   cell.append(button);
   td(row, "真实飞书");
   td(row, approvalState(x.approval_status));
-  const sync = td(row, "已读取 · 待金蝶建单验证");
-  if (["EXPENSE", "PAYMENT"].includes(activeModule) && x.approval_status === "APPROVED") {
-   const status = financeChecks.get(x.instance_id);
+  const sync = td(row, "未处理");
+  const finance = ["EXPENSE", "PAYMENT"].includes(activeModule);
+  const approved = x.approval_status === "APPROVED";
+  if (finance && (approved || x.finance_state)) {
+   const local = financeChecks.get(x.instance_id);
+   const status = local?.pending || !x.finance_state ? local :
+    {state:x.finance_state, documentNo:x.finance_document_no};
    const label = document.createElement("span");
-   label.textContent = status?.pending ? "正在核对…" : financeCheckLabels[status?.state] || "待核对";
-   const check = document.createElement("button");
-   check.className = "record-link";
-   check.textContent = activeModule === "PAYMENT" ? "核验字段" : "核对金额";
-   check.disabled = status?.pending === true;
-   check.onclick = () => checkFinanceAmount(x.instance_id);
-   sync.replaceChildren(label, " ", check);
+   const documentNo = status?.documentNo;
+   label.textContent = status?.pending ? "正在处理…" : financeCheckLabels[status?.state] || "未处理";
+   if (activeModule === "PAYMENT" && status?.state === "NO_DOCUMENT") label.textContent = "金蝶未查到对应单据";
+   if (documentNo && status.state === "PUSHED_CREATED") label.textContent += " · 单号 " + documentNo;
+   if (documentNo && status.state === "PUSHED_ALREADY") label.textContent += " " + documentNo;
+   sync.replaceChildren(label);
+   if (approved) {
+    const check = document.createElement("button");
+    check.className = "record-link";
+    const push = activeModule === "EXPENSE";
+    check.textContent = push ? "检查并推送" : "核验字段";
+    check.disabled = status?.pending === true;
+    check.onclick = () => checkFinanceAmount(x.instance_id, push);
+    sync.append(" ", check);
+   }
   }
   td(row, x.updated_at ? new Date(x.updated_at).toLocaleString("zh-CN") : "—");
   body.append(row);
@@ -174,21 +192,23 @@ function renderCommonApprovals() {
   td(row, "暂无真实审批记录").colSpan = 5; body.append(row);
  }
 }
-async function checkFinanceAmount(instanceId) {
+async function checkFinanceAmount(instanceId, push) {
  if (financeChecks.get(instanceId)?.pending) return;
  financeChecks.set(instanceId, {pending:true});
  renderCommonApprovals();
- let state = "ERROR";
+ let result = {state:"ERROR"};
  try {
-  const response = await fetch("/api/delivery/common/approvals/" + encodeURIComponent(instanceId) + "/finance-check", {cache:"no-store"});
+  const response = await fetch("/api/delivery/common/approvals/" + encodeURIComponent(instanceId) + "/finance-check",
+   {method:push ? "POST" : "GET", cache:"no-store"});
   if (response.ok) {
-   const result = await response.json();
-   if (Object.hasOwn(financeCheckLabels, result.state)) state = result.state;
+   const data = await response.json();
+   if (Object.hasOwn(financeCheckLabels, data.state)) result = data;
+   if (push) await commonLoad();
   }
  } catch {
-  state = "ERROR";
+  result = {state:"ERROR"};
  } finally {
-  financeChecks.set(instanceId, {state});
+  financeChecks.set(instanceId, result);
   renderCommonApprovals();
  }
 }
