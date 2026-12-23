@@ -85,6 +85,8 @@ class PurchaseStockOutboundTest {
         assertEquals("PCS",line.path("unit_number").asText());
         assertEquals("3",line.path("qty").asText());
         assertEquals("CK-001",line.path("warehouse_number").asText());
+        assertEquals("110",line.path("outinvtype_number").asText());
+        assertEquals("110",line.path("outinvstatus_number").asText());
         ArgumentCaptor<Object> audit=ArgumentCaptor.forClass(Object.class);
         verify(f.api()).saveKingdee(eq(PurchaseStockOutbound.AUDIT_PATH),audit.capture(),anyString());
         assertEquals(outboundNo,json.valueToTree(audit.getValue()).at("/data/billno/0").asText());
