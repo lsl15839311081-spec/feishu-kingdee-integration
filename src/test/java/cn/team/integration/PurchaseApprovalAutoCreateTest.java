@@ -4,6 +4,7 @@ import cn.team.integration.business.supply.FeishuProcurementAdapter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.core.io.ClassPathResource;
@@ -15,33 +16,54 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class PurchaseApprovalAutoCreateTest {
-    @Test void approvedPurchaseWithBasicMappingCreatesAndReadsBackKingdeeDocument() throws Exception {
-        var json=new ObjectMapper();var api=mock(EnterpriseApiClient.class);
-        var adapter=mock(FeishuProcurementAdapter.class);var foundation=mock(FoundationMappings.class);
-        var queries=mock(SupplyRealQueries.class);
+    final ObjectMapper json=new ObjectMapper();
+    final String id="11111111-2222-3333-4444-555555555555";
+    final String no="FKTEST-1111111122223333";
+    EnterpriseApiClient api;
+    FeishuProcurementAdapter adapter;
+    FoundationMappings foundation;
+    SupplyRealQueries queries;
+    JdbcTemplate db;
+    PurchaseApprovalPoll poll;
+    JsonNode approval;
+
+    @BeforeEach void setup() throws Exception {
+        api=mock(EnterpriseApiClient.class);
+        adapter=mock(FeishuProcurementAdapter.class);
+        foundation=mock(FoundationMappings.class);
+        queries=mock(SupplyRealQueries.class);
         var data=new DriverManagerDataSource("jdbc:h2:mem:purchase-auto-"+UUID.randomUUID()+";MODE=MySQL;DB_CLOSE_DELAY=-1","sa","");
         new ResourceDatabasePopulator(new ClassPathResource("schema-base.sql")).execute(data);
-        var db=new JdbcTemplate(data);
-        var poll=new PurchaseApprovalPoll(api,db,json,adapter,new RealKingdeeDocuments(api),foundation,queries,"TEMPLATE");
-        String id="11111111-2222-3333-4444-555555555555";
-        JsonNode approval=json.readTree("""
+        db=new JdbcTemplate(data);
+        poll=new PurchaseApprovalPoll(api,db,json,adapter,new RealKingdeeDocuments(api),foundation,queries,"TEMPLATE");
+        approval=json.readTree("""
             {"instance_code":"%s","approval_code":"TEMPLATE","status":"APPROVED","user_id":"USER","department_id":"DEPT-ID"}
             """.formatted(id));
         when(api.feishuApproval("token",id)).thenReturn(approval);
-        var source=new Models.Approval(id,Models.Business.PROCUREMENT,Models.ApprovalStatus.APPROVED,"USER",
-                Map.of("expectedDeliveryDate","2026-12-25","items",List.of(Map.of(
-                        "materialCode","SRC","quantity","3","specification","SPEC","submittedAmount","999"))));
-        when(adapter.normalize(eq(approval),isNull())).thenReturn(source);
         when(foundation.resolveApproval(anyString(),anyString(),anyString(),anyString()))
                 .thenReturn(new FoundationMappings.ApprovalCodes("ORG","EMP","DEPT"));
         when(api.kingdeeHeaders()).thenReturn(Map.of("accesstoken","token"));
-        String no="FKTEST-1111111122223333";
+    }
+
+    private void source(String materialCode) {
+        when(adapter.normalize(eq(approval),isNull())).thenReturn(new Models.Approval(id,
+                Models.Business.PROCUREMENT,Models.ApprovalStatus.APPROVED,"USER",
+                Map.of("expectedDeliveryDate","2026-12-25","items",List.of(Map.of(
+                        "materialCode",materialCode,"quantity","3","specification","SPEC","submittedAmount","999")))));
+    }
+
+    private void readback() throws Exception {
         JsonNode empty=json.readTree("{\"data\":{\"rows\":[],\"lastPage\":true,\"totalCount\":0}}");
         JsonNode found=json.readTree("""
             {"data":{"rows":[{"id":"KD-ID","billno":"%s","org_number":"ORG","trdbillno":"%s","billstatus":"A"}],
              "lastPage":true,"totalCount":1}}
             """.formatted(no,id));
         when(api.kingdeeList(any(),eq(1),eq(100),any())).thenReturn(empty,found);
+    }
+
+    @Test void approvedPurchaseWithBasicMappingCreatesAndReadsBackKingdeeDocument() throws Exception {
+        source("SRC");
+        readback();
         JsonNode rules=json.readTree("""
             {"instances":{"%s":{"lineMappingMode":"BASIC","organization":"ORG",
              "materials":{"SRC":{"code":"MAT","unit":"PCS"}},"testOnly":true}}}
@@ -66,5 +88,41 @@ class PurchaseApprovalAutoCreateTest {
         assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM document_relation WHERE instance_id=?",Integer.class,id));
         assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM document_relation WHERE document_no=?",Integer.class,no));
         verifyNoInteractions(queries);
+    }
+
+    @Test void exactMaterialCodeInCatalogAutoMapsAndCreates() throws Exception {
+        db.update("""
+            INSERT INTO integration_material_catalog(organization_code,material_code,material_name,unit_code,active)
+            VALUES('ORG','Item-00000001','物料1','pcs',TRUE)
+            """);
+        source("Item-00000001");
+        readback();
+
+        poll.process("token",id,json.readTree("{\"instances\":{}}"));
+
+        verify(api).saveKingdee(eq("/v2/pm/pm_purapplybill/add"),any(),anyString());
+        assertEquals("VERIFIED",db.queryForObject("SELECT status FROM sync_task WHERE task_key=?",
+                String.class,"REAL_PURCHASE:"+id));
+        JsonNode saved=json.readTree(db.queryForObject(
+                "SELECT rule_json FROM purchase_approval_mapping WHERE instance_id=?",String.class,id));
+        assertTrue(saved.path("autoMatchedByCode").asBoolean());
+        assertEquals("ORG",saved.path("organization").asText());
+        assertEquals("Item-00000001",saved.at("/materials/Item-00000001/code").asText());
+        assertEquals("pcs",saved.at("/materials/Item-00000001/unit").asText());
+    }
+
+    @Test void unknownOrNearMatchedMaterialCodeStillRequiresManualMapping() throws Exception {
+        db.update("""
+            INSERT INTO integration_material_catalog(organization_code,material_code,material_name,unit_code,active)
+            VALUES('ORG','Item-00000001','物料1','pcs',TRUE)
+            """);
+        source("ltem-00000001");
+
+        poll.process("token",id,json.readTree("{\"instances\":{}}"));
+
+        assertEquals("NEEDS_MAPPING",db.queryForObject("SELECT status FROM sync_task WHERE task_key=?",
+                String.class,"REAL_PURCHASE:"+id));
+        assertTrue(db.queryForList("SELECT instance_id FROM purchase_approval_mapping").isEmpty());
+        verify(api,never()).saveKingdee(anyString(),any(),anyString());
     }
 }

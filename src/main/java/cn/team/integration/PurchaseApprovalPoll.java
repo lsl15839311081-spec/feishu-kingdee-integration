@@ -70,12 +70,21 @@ class PurchaseApprovalPoll {
         long task=db.queryForObject("SELECT id FROM sync_task WHERE task_key=?",Long.class,key);
         int attempt=db.queryForObject("SELECT retry_count FROM sync_task WHERE id=?",Integer.class,task);
         if(!"APPROVED".equals(status)) { finish(task,attempt,"WAITING_APPROVAL",status,null); return; }
-        JsonNode rule=rules.path("instances").path(id);
-        List<String> storedRules=db.queryForList("SELECT rule_json FROM purchase_approval_mapping WHERE instance_id=?",String.class,id);
-        if(!storedRules.isEmpty()) rule=json.readTree(storedRules.getFirst());
-        if(!rule.isObject()) { finish(task,attempt,"NEEDS_MAPPING","需配置该审批的组织及物料映射",null); return; }
         try {
             var source=adapter.normalize(approval,null);
+            JsonNode rule=rules.path("instances").path(id);
+            List<String> storedRules=db.queryForList("SELECT rule_json FROM purchase_approval_mapping WHERE instance_id=?",String.class,id);
+            if(!storedRules.isEmpty()) rule=json.readTree(storedRules.getFirst());
+            boolean autoMatched=false;
+            if(!rule.isObject()) {
+                rule=autoRule(source);
+                autoMatched=rule!=null;
+            }
+            if(rule==null||!rule.isObject()) { finish(task,attempt,"NEEDS_MAPPING","需配置该审批的组织及物料映射",null); return; }
+            if(autoMatched) db.update("""
+                INSERT INTO purchase_approval_mapping(instance_id,rule_json) VALUES(?,?)
+                ON DUPLICATE KEY UPDATE rule_json=VALUES(rule_json),updated_at=CURRENT_TIMESTAMP
+                """,id,rule.toString());
             var mapped=foundation.resolveApproval(approval.path("user_id").asText(), approval.path("open_id").asText(),
                     rule.path("organization").asText(), approval.path("department_id").asText());
             String org=mapped.organizationCode();
@@ -124,6 +133,44 @@ class PurchaseApprovalPoll {
         } catch(Exception ex) {
             finish(task,attempt,"FAILED",ex.getClass().getSimpleName(),null);
         }
+    }
+
+    /**
+     * Only an exact material-code match in the verified Kingdee material catalog is
+     * auto-mapped, and only when that code belongs to one organization. Names, models
+     * and near-matches are never used to guess a material.
+     */
+    private JsonNode autoRule(Models.Approval source) throws Exception {
+        Object value=source.fields().get("items");
+        if(!(value instanceof List<?> items)||items.isEmpty()) return null;
+        String organization=null;
+        Map<String,Map<String,String>> materials=new LinkedHashMap<>();
+        for(Object row:items) {
+            if(!(row instanceof Map<?,?> values)) return null;
+            String original=Objects.toString(values.get("materialCode"),"").trim();
+            if(original.isEmpty()) return null;
+            if(materials.containsKey(original)) continue;
+            List<Map<String,Object>> matches=db.queryForList("""
+                SELECT organization_code,material_code,unit_code FROM integration_material_catalog
+                WHERE active=TRUE AND unit_code<>'' AND material_code=?
+                """,original);
+            if(matches.size()!=1) return null;
+            Map<String,Object> material=matches.getFirst();
+            String org=Objects.toString(material.get("organization_code"),"").trim();
+            String code=Objects.toString(material.get("material_code"),"").trim();
+            String unit=Objects.toString(material.get("unit_code"),"").trim();
+            if(org.isEmpty()||code.isEmpty()||unit.isEmpty()||!original.equals(code)) return null;
+            if(organization==null) organization=org;
+            else if(!organization.equals(org)) return null;
+            materials.put(original,Map.of("code",code,"unit",unit));
+        }
+        if(organization==null) return null;
+        var rule=json.createObjectNode();
+        rule.put("organization",organization);
+        rule.set("materials",json.valueToTree(materials));
+        rule.put("testOnly",true);
+        rule.put("autoMatchedByCode",true);
+        return rule;
     }
 
     private void reviewLinkedApproval(String id,JsonNode approval) throws Exception {
