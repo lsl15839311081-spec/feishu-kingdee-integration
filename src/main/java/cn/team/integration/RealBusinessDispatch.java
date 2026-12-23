@@ -161,6 +161,10 @@ class RealBusinessDispatch {
                     && "DISPOSAL".equals(outcome.result().get("action"))) {
                 outcome=dispatchAssetDisposal(approval,outcome);
             }
+            if (business==Business.ASSET && "AWAITING_ERP".equals(outcome.stage())
+                    && "REQUISITION".equals(outcome.result().get("action"))) {
+                outcome=dispatchAssetRequisition(approval,outcome);
+            }
         } catch (IllegalArgumentException ex) {
             String detail=ex.getMessage();
             outcome=new Outcome("NEEDS_MAPPING",detail==null||detail.isBlank()
@@ -216,6 +220,42 @@ class RealBusinessDispatch {
         } catch (Exception error) {
             String detail=error.getMessage();
             return new Outcome("FAILED","金蝶清理申请单写入或回查未通过："
+                    +(detail==null||detail.isBlank()?error.getClass().getSimpleName():detail),pending.result());
+        }
+    }
+
+    private Outcome dispatchAssetRequisition(JsonNode approval, Outcome pending) {
+        try {
+            var normalized=assetAdapter.normalize(approval,null);
+            var codes=codes(approval,"");
+            if (codes.organizationCode().isBlank() || codes.applicantCode().isBlank()
+                    || codes.departmentCode().isBlank()) {
+                return new Outcome("NEEDS_MAPPING", "缺少金蝶组织、申请人或部门真实映射", pending.result());
+            }
+            var payload=RealAssetApplicationDocuments.buildSaveRequest(normalized,codes,
+                    java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")));
+            var documents=new RealAssetApplicationDocuments(api,json);
+            var saved=documents.saveAndReadback(approval.path("instance_code").asText(),payload);
+            db.update("""
+                INSERT INTO document_relation(instance_id,kingdee_organization_code,kingdee_form_id,document_no,document_status)
+                VALUES(?,?,?,?,?)
+                ON DUPLICATE KEY UPDATE document_status=VALUES(document_status),updated_at=CURRENT_TIMESTAMP
+                """,approval.path("instance_code").asText(),codes.organizationCode(),
+                    RealAssetApplicationDocuments.FORM_ID,saved.billNo(),saved.status());
+            var details=new LinkedHashMap<>(pending.result());
+            details.put("documentNo",saved.billNo());
+            details.put("documentStatus",saved.status());
+            return new Outcome("VERIFIED","金蝶资产申请单已保存并回查核对",details);
+        } catch (IllegalArgumentException invalid) {
+            String detail=invalid.getMessage();
+            return new Outcome("NEEDS_MAPPING",detail==null||detail.isBlank()
+                    ?"领用字段无法完成金蝶资产申请单校验":"领用字段无法完成金蝶资产申请单校验："+detail,pending.result());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return new Outcome("FAILED","金蝶资产申请单写入被中断",pending.result());
+        } catch (Exception error) {
+            String detail=error.getMessage();
+            return new Outcome("FAILED","金蝶资产申请单写入或回查未通过："
                     +(detail==null||detail.isBlank()?error.getClass().getSimpleName():detail),pending.result());
         }
     }
