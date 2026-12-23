@@ -25,7 +25,7 @@ class RealFinancePreviewTest {
         org.mockito.Mockito.when(api.pointsToKingdeeTestAccount()).thenReturn(true);
         var rules = finance.rules();
         assertEquals("/data/trdbizno", rules.at(query + "/inputFields/source").asText());
-        assertEquals("/v2/bo13/em/er_dailyreimbursbill/b_finance_test_bill_query_trd",
+        assertEquals("/v2/bo13/em/er_dailyreimbursebill/b_finance_test_bill_query_trd",
                 rules.at(query + "/path").asText());
         var mapped = finance.preview(payment, rules);
         assertEquals(Models.Business.PAYMENT, mapped.businessType());
