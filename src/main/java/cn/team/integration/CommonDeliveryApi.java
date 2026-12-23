@@ -90,7 +90,8 @@ class CommonDeliveryApi {
         }
         var amount = new BigDecimal(document.fields().get("amount").toString());
         try {
-            return new RealFinanceKingdeeDocuments(api, json).find(document.instanceId(), amount, lookup)
+            return new RealFinanceKingdeeDocuments(api, json)
+                    .find(RealFinancePreview.expenseSource(document, lookup), amount, lookup)
                     .map(match -> Map.of("state", "MATCHED", "documentNo", match.number()))
                     .orElseGet(() -> Map.of("state", "NO_DOCUMENT"));
         } catch (RealFinanceKingdeeDocuments.AmountMismatch mismatch) {

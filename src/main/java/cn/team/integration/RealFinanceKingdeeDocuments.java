@@ -33,6 +33,22 @@ final class RealFinanceKingdeeDocuments {
     }
 
     Optional<Document> find(String source, BigDecimal expectedAmount, JsonNode contract) throws Exception {
+        if (contract.path("inputFields").has("billNumber")) {
+            return findByNumber(source, expectedAmount, contract, billNumberForSource(source));
+        }
+        return find(source, expectedAmount, contract, "source", source);
+    }
+
+    Optional<Document> findByNumber(String source, BigDecimal expectedAmount, JsonNode contract, String number)
+            throws Exception {
+        if (number == null || number.isBlank()) {
+            throw new IllegalArgumentException("Missing Kingdee bill number");
+        }
+        return find(source, expectedAmount, contract, "billNumber", number);
+    }
+
+    private Optional<Document> find(String source, BigDecimal expectedAmount, JsonNode contract,
+                                    String lookupKey, String lookupValue) throws Exception {
         if (source == null || !source.matches("[A-Za-z0-9_-]{1,128}")) {
             throw new IllegalArgumentException("Invalid finance approval instance ID");
         }
@@ -41,9 +57,6 @@ final class RealFinanceKingdeeDocuments {
         String numberPointer = pointer(contract, "numberPointer");
         String statusPointer = pointer(contract, "statusPointer");
         String amountPointer = pointer(contract, "amountPointer");
-        boolean byBillNumber = contract.path("inputFields").has("billNumber");
-        String lookupKey = byBillNumber ? "billNumber" : "source";
-        String lookupValue = byBillNumber ? billNumberForSource(source) : source;
         var rows = queries.query(contract, Map.of(lookupKey, json.getNodeFactory().textNode(lookupValue)));
         if (rows.isEmpty()) {
             return Optional.empty();
@@ -60,7 +73,7 @@ final class RealFinanceKingdeeDocuments {
         if (number.isBlank() || status.isBlank()) {
             throw new IllegalStateException("Kingdee document number or status is missing");
         }
-        if (byBillNumber && !lookupValue.equals(number)) {
+        if ("billNumber".equals(lookupKey) && !lookupValue.equals(number)) {
             throw new IllegalStateException("Kingdee document number does not match the lookup");
         }
         BigDecimal actualAmount;
