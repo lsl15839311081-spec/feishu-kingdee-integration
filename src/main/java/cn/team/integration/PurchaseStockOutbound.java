@@ -109,6 +109,8 @@ class PurchaseStockOutbound {
                 out.put("unit_number",line.get("unit_number"));
                 out.put("qty",line.get("applyqty"));
                 out.put("warehouse_number",warehouse);
+                out.put("outinvtype_number","110");
+                out.put("outinvstatus_number","110");
                 outboundLines.add(out);
             }
             if(outboundLines.isEmpty()) throw new IllegalArgumentException("无领料出库明细");
