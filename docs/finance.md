@@ -145,3 +145,214 @@
 同时保留 `kingdeeReadback.expenseItems`、`kingdeeReadback.documents`，并仅在单次联调启动时传入 `--integration.real-test.finance-save-draft=true`。程序限制目标为金蝶测试域名，限制为配置的单笔 1 元人民币会议／培训审批，保存前后回查并核对来源。保存配置留在测试环境。内置测试面板的暂存与回查已经验证，项目测试应用使用真实飞书样单的完整运行需要单独验证。
 
 要从审批采集触发暂存，在测试环境的凭据目录配置 `finance-preview.json`，并给应用增加 `--integration.real-test.finance-auto-save-draft=true`。采集到已通过的费用报销审批后，程序对配置允许的会议／培训样单执行同一套校验、暂存和回查。手动刷新与定时采集共用该流程。交付页的「核对金额」继续执行只读回查。
+
+### 飞书表单改造方案
+
+本方案适用于 B 模块飞书支付申请到金蝶应付款管理的付款申请单（`ap_payapply`）。以下是待实施的正式方案，沿用支付专用测试连接。当前中间件原型仍有人员和账户对照配置，正式实现须移除支付对这些配置的依赖。C 模块、资产、预算和费用报销均在本节范围之外。
+
+#### 飞书新增或调整的字段
+
+金蝶建单必填而飞书缺少的业务字段由支付审批表单采集。基础资料选择按甲方主数据返回名称和编码，中间件校验后透传编码。表中 `counterpartyType`、`counterpartyCode`、`payeeType`、`payeeCode`、`paymentPurposeCode` 和 `paymentTermsCode` 是中间件逻辑字段。金蝶实体属性与 API 请求 JSON 路径需分别确认。
+
+| 字段名 | 控件类型 | 是否必填 | 对应金蝶实体属性 |
+| --- | --- | --- | --- |
+| 收款方类型 | 单选（个人／单位） | 是 | `counterpartyType` 承接枚举。人员 `bos_user`，供应商单位 `bd_supplier`，均来自保存向导「实体属性选择」的枚举选项，未接口验证。收款单位类型 `entry.e_rectunittype` 与往来单位类型 `entry.e_asstacttype` 分别按业务绑定 |
+| 收款方名称 | 文本，由选择项带出 | 是，选项自带 | 收款单位引用的展示名称。保存时使用该资料的编码，名称单独落点以契约为准 |
+| 收款方编码 | 文本，支持联动时由选择项带出 | 是 | 透传金蝶人员或供应商 code 到收款单位引用（`payeeCode`）。需要往来单位时，单独采集其编码（`counterpartyCode`），引用属性及传参结构待契约确认 |
+| 来源编号 | 系统来源，飞书表头可配置流水号控件作展示；支持自动回填时可用隐藏文本 | 是，由系统提供 | 选定表头 `trdbillno`（第三方业务编码）承载 `instance_code`，写入、精确回查和唯一性待接口实测 |
+| 期望付款日 | 日期，复用现有「付款日期」并确认语义，按行有差异时移入明细 | 是 | `entry.e_expaydate` |
+| 结算方式或付款条件 | 单选，选项从金蝶基础资料读取；两者均要求时各设一个控件 | 是，按适用业务 | 选项回带的金蝶付款条件编码直接进入 `paymentTermsCode`。结算方式同样透传对应编码，实际实体属性待接口契约确认 |
+| 费用明细行 | 明细，含费用项目单选、付款事由文本、付款金额 | 是，至少一行，三项逐行必填 | 申请金额 `entry.e_appseleamount`。费用项目经 `paymentPurposeCode` 对应付款用途，核准金额及事由按确认后的契约和业务口径绑定 |
+| 申请人、申请组织、结算组织、付款组织 | 基础资料选择，按已核对的资料回带编码 | 组织必填，申请人按接口要求 | 申请人和三个组织引用分别绑定实体属性，保存 API 的实际编码路径待确认 |
+| 对方银行资料 | 银行账户选择，按接口要求带出账户引用、账号、户名和开户行 | 按单据类型及接口要求 | 明细账号 `entry.e_assacct`、账户名称 `entry.e_assacctname`，开户行及账户引用属性待确认 |
+
+飞书官方支持表头流水号控件，也提供系统生成的审批实例 `instance_code`。当前租户的控件可用性及隐藏文本自动回填能力需由甲方模板管理员确认。若控件不可用或隐藏文本不能自动回填，中间件从已审批的飞书详情读取系统 `instance_code` 并原值透传。页面申请编号或流水号可继续展示给财务。只有确认流水号在同步范围内唯一、不可改写，且金蝶可精确查回后，才由甲方确认是否以流水号作为替代主键。 [飞书流水号控件](https://www.feishu.cn/hc/zh-CN/articles/321041478512-%E7%AE%A1%E7%90%86%E5%91%98%E4%BD%BF%E7%94%A8%E6%B5%81%E6%B0%B4%E5%8F%B7%E6%8E%A7%E4%BB%B6) · [飞书审批实例说明](https://open.feishu.cn/document/server-docs/approval-v4/instance/overview-approval-instance)
+
+#### 资料与枚举映射
+
+**基础资料由表单带出。** 人员、供应商、账户及组织均使用甲方维护的有效主数据编码。正式人员编码采用甲方编码规则或 HR 同步，中间件不生成编码，也不维护逐人、逐账户或逐供应商的映射表。建单前按编码校验资料存在、有效，并核对类型及适用组织。编码缺失或不一致时退回补正。
+
+**值域枚举由中间件配置。** 键使用实际飞书选项值，配置按支付模板及适用单据类型管理。未核实的枚举值留待确认。
+
+| 飞书选项 | 转换结果 | 确认状态 |
+| --- | --- | --- |
+| 收款方类型「个人」 | `bos_user`，单据收款单位为人员 | 向导选项，未接口验证。飞书新控件选项值待确认 |
+| 收款方类型「单位」 | `bd_supplier`，适用于供应商档案 | 向导选项，未接口验证。单位适用范围和飞书新控件选项值待确认 |
+| 费用项目「办公费」 | `paymentPurposeCode` | 本次页面样单使用「其他付款」。正式映射规则及对应编码待财务确认 |
+| 支付模板的其余费用项目 | 每个选项分别配置 `paymentPurposeCode` | 须取得实际动态选项清单和金蝶付款用途编码 |
+
+付款条件和结算方式与基础资料采用同一取值方式。飞书从金蝶加载当前组织可用的名称和编码，提交时带出编码，中间件按编码校验并透传。现有飞书付款控制的文案无需逐条配置映射。动态选项接不上时，沿用必填文本编码及建单前查验的备用方案。
+
+必填项缺失、基础资料校验失败、未经配置的枚举值或查询结果不唯一时，拒绝建单。错误应定位到控件或明细行，并说明缺失或无效的原因。禁止按名称模糊匹配和用默认值补齐。
+
+#### 正式来源回查与幂等
+
+请款事由 `applycause` 保留业务文本。正式方案选用表头 `trdbillno`（第三方业务编码），将飞书 `instance_code` 原样写入，查询按 `trdbillno = instance_code` 精确匹配，同时校验账套和单据类型。该字段已于 2026-12-23 在测试账套实测通过：可写入、可由查询接口返回、可按等值条件精确过滤，并作为表头候选键使同一来源重复推送返回 `Update` 复用原单，详见「接口实测记录」。如果该字段无法满足要求，使用经确认的专用扩展字段，或建立带唯一约束的来源编号与金蝶单号关联，禁止回退到 `applycause`。
+
+金蝶官方文档对标准「保存操作 API」的说明是新增／更新。未传候选键时新增，命中相同候选键时更新。因此不能把向导的「保存」视作仅新增，也不能直接把候选键更新当成幂等校验。付款对象的实际操作参数和新增、更新结果仍须分别测试，测试时关闭自动提交及审核。 [金蝶保存操作 API](https://vip.kingdee.com/knowledge/264036069979704064)
+
+1. 确认飞书审批已通过，读取来源编号、业务字段和明细，校验全部必填项与基础资料。
+2. 推送前按来源编号精确查询。查询失败、结果不完整或多于一条时停止处理并报警，禁止保存。
+3. 命中一条且数据一致时跳过建单并复用金蝶单号。若数据变化，只有专用接口已验证支持更新、甲方允许且原单仍为暂存时，才用已验证的候选键更新同一张单。若接口仅新增或更新能力未验证，转人工。确需撤回重建时，由财务确认旧单已撤回或作废，并核对同一来源没有有效单据后，才允许重建。
+4. 未命中才调用暂存。以账套、单据类型和来源编号为范围，依赖金蝶端已验证的唯一约束，并对同一来源串行处理。并发或重试命中同一来源时均复用原单，禁止重复建单。
+5. 保存后按同一来源编号再次精确回查，核对唯一记录的来源、`billno`、`billstatus` 和申请金额。保存超时或结果不明时只做回查。查不到时标为「未确认」并人工核对，禁止立即重发保存。验证只到暂存，提交和审核均不执行。
+
+已有页面测试单 `FKSQ-00000004` 的来源标记只在请款事由中。查询和保存接口可用后，先按 `billno` 查原单，确认 `trdbillno` 可持久化且能按等值条件查询，再为原单补录来源并核对唯一性。完成前暂停该实例的 API 建单。
+
+#### OpenAPI 向导核对与验证结果
+
+下表是 `ap_payapply` 保存操作向导「请求体 → 添加属性」中已看到的字符串属性。可在向导中选入请求体，实际能否写入及写入后的行为仍需接口实测。这份清单不包含引用对象的子属性，也不代表已验证了所有可写字段。
+
+| 层级 | 向导可见字符串属性 | 用途判断 |
+| --- | --- | --- |
+| 表头，专用来源 | `trdbillno`（第三方业务编码） | 选作飞书实例来源编号，待验证可写、长度、等值查询及唯一性 |
+| 表头，业务内容 | `billno`、`applycause`、`imageno`、`closereason` | 金蝶单据号、请款事由、影像编号和关闭原因各有独立用途 |
+| 表头，类型、状态及来源信息 | `billstatus`、`pretaxpayer`、`paystatus`、`sourcebilltype`、`freezestate`、`quotation`、`billsrctype`、`approver`、`sourcemigratedata`、`suretybiztype`、`schestatus`、`paychangestatus` | 按原业务语义使用。含系统状态字段，不能仅凭可选就认定可写 |
+| 明细，业务文本及编码 | `entry.e_corebilltype`、`entry.e_corebillno`、`entry.e_remark`、`entry.e_asstacttype`、`entry.e_assacct`、`entry.e_freezestate`、`entry.e_spectype`、`entry.e_contract`、`entry.e_conbillnumber`、`entry.e_conbillrownum`、`entry.e_rectunittype`、`entry.e_assacctname`、`entry.e_paymentchannel`、`entry.e_usage`、`entry.e_sourcebillnumber` | 明细的源单和核心单据字段用于关联业务单据。整笔审批的唯一来源标识放在表头 |
+
+在测试账套 OpenAPI 开发列表搜索 `payapply`，唯一已注册匹配为「付款申请单支付信息变更」。它用于变更已有单据，不能用来新增或读取暂存单。据此用「操作API」零代码发布保存、查询接口，发布后按下表顺序实测。
+
+| # | 动作 | 结果 |
+| --- | --- | --- |
+| 1 | 保存接口首次调用，请求体沿用契约示例值 | HTTP 200、`errorCode 603`：申请组织编码 `0dSP4` 当前用户无该组织权限。证明请求已进入业务校验层，示例值不可直接使用 |
+| 2 | `data` 按契约示例写成数组 | `errorCode 500`：JSONArray cannot be cast to Map。该保存服务只接受 `data` 为单张单据对象 |
+| 3 | 数组形式外层补 `pageSize`/`pageNo` | `errorCode 400`：页大小 pageSize 不能为空 |
+| 4 | `data` 改为对象、外层带分页参数 | 进入业务层，`errorCode 400`：30 个基础资料与单据头字段「必填」，明细 `e_approvedseleamt` 必填 |
+| 5 | 基础资料按完整套（id、masterid、number、name、simplename）传入后重试 | `errorCode 400`：`billno`、六个 `_number`、三个 `_simplename` 必填。确认空字符串按「未填」处理 |
+| 6 | 补齐上述字段（来源编号 `202612230001`） | 成功：`successCount 1`、`billStatus true`、`type Add`，单号 `FKSQ-API-20261223-01`，单据 id `2640645883154138112`，分录 id `2640645882852147200` |
+| 7 | 同一请求体再次发送 | 成功：`type Update`，`id`、`number`、分录 id 均不变，未产生第二张单 |
+| 8 | `ap_payapply_query` 按 `billno = FKSQ-API-20261223-01` 查询 | `totalCount 1`，`billstatus A`（暂存）、`paystatus Unpaid`、`trdbillno 202612230001`，明细 1 行 1.00 元 |
+| 9 | 新发布的 `ap_payapply_query_trd` 按 `trdbillno = 202612230001` 查询 | `totalCount 1`，命中同一 id 与同一单号，证明可按来源编号精确回查 |
+| 10 | 保存请求补 `approvalamount`、`aprseleamount` 后重推 | `type Update`（同一 id、同一单号）；回查 `approvalamount`、`aprseleamount` 由 0 变为 1，`settlecurrency_*` 字段齐全 |
+| 11 | 用全新来源编号 `202612230002`、单号 `FKSQ-API-20261223-02` 从零复验，再重推，再回查 | `type Add`（id `2640954596310152192`、分录 id `2640954596083658752`）→ `type Update`（id、单号、分录 id 均不变）→ `ap_payapply_query_trd` 按来源编号回查 `totalCount 1`，`billstatus A`、`approvalamount 1`、`trdbillno 202612230002`。证明新建与幂等可重复，不依赖首笔样单 |
+
+- 保存接口的系统保存参数已删除 `forcedSubmit`、`multiOps` 两行，实测单据停留在「暂存」，未提交、未审核。
+- 查询返回的 `filter` 中可见系统自动追加的数据权限条件 `applyorg in (100000)`，调用方不应自行拼接。
+- `FKSQ-API-20261223-01` 是接口验证样单，金额 1.00 元，来源编号 `202612230001`；`FKSQ-API-20261223-02` 是第二笔复验样单，来源编号 `202612230002`，用于确认新建与幂等可重复。页面老单 `FKSQ-00000004` 保留作页面验证对照。
+- 首轮与后续各轮的配置修正（候选键、请求体、必填口径）已按实测结论更新到本节与「接口实测记录」。
+
+#### 1 元样单页面必填清单
+
+以下「是」表示在本次「其他付款申请」页面看到必填红标。页面原值、自动带出和自动计算项均列在示例值里。此表用于核对接口请求，页面必填项和实体属性不能直接替代 OpenAPI 契约。
+
+| 字段名 | 是否必填（页面红标） | 示例值 |
+| --- | --- | --- |
+| 申请组织 | 是 | 测试账套组织，页面带出 |
+| 单据编号 | 是 | `FKSQ-00000004`，系统生成，实体属性 `billno` |
+| 单据类型 | 是 | 其他付款申请，手工选择 |
+| 申请日期 | 是 | `2026-12-21`，按样单填写 |
+| 单据状态 | 是 | 暂存，系统设置，实体属性 `billstatus` |
+| 申请人 | 否 | 测试登录人员，页面带出 |
+| 请款事由 | 否 | 「测试」及页面验证标记，实体属性 `applycause` |
+| 结算组织 | 是 | 测试账套组织，页面带出 |
+| 付款组织 | 是 | 测试账套组织，页面带出 |
+| 明细付款用途 | 是 | 其他付款，随单据类型带出 |
+| 明细往来单位类型及往来单位 | 否 | 类型显示默认「供应商」，往来单位留空 |
+| 明细收款单位类型 | 是 | 人员，手工选择，对应 `entry.e_rectunittype` |
+| 明细收款单位 | 是 | 测试人员「测试」，按工号 `BTEST202612210011` 选入 |
+| 明细申请金额 | 是 | 1.00 元，手工填写，对应 `entry.e_appseleamount` |
+| 明细核准金额 | 是 | 1.00 元，由页面随申请金额带出 |
+| 明细预计付款金额 | 否 | 1.00 元，页面计算 |
+| 结算币种、付款币种 | 当前页未见红标 | 回查页面均为人民币 |
+| 期望付款日、付款条件、对方银行资料及核心单据 | 本次未核验接口必填性 | 本次页面保存未录入 |
+
+#### 页面验证，非接口验证
+
+- 已建测试人员「测试」，在「人员」收款方选择器中按工号 `BTEST202612210011` 查回并选入，登录账号保持禁用。工号内含样单编号仅便于识别测试数据，**测试值不代表正式编码规则**，工号也不作为来源查询键。
+- 已通过的飞书编号 `202612210011` 对应人民币 1.00 元的页面样单。这次在金蝶请款事由追加 `[飞书来源编号:202612210011]`，列表以「请款事由包含该编号」回查到唯一记录。**这是页面验证方案，正式方案改为 `instance_code` 精确匹配**。请款事由可能被编辑或复制，包含匹配可能误命中。
+- 回查单号 `FKSQ-00000004`，单据状态「暂存」，付款状态「未付款」，排款状态「未排款」。该单未提交或审核。该单的 `trdbillno` 为空，按来源编号查询查不到它，仅可按 `billno` 回查。OpenAPI 保存与查询的请求结构、返回字段和实际响应已于 2026-12-23 实测，见「OpenAPI 向导核对与验证结果」与「接口实测记录」。
+
+#### 接口实测记录
+
+测试账套 `https://ryhk.test.kdgalaxy.com`，租户「广东茹翼航空科技有限责任公司」，以下接口均由「操作API」零代码发布，API 状态为「内测」，第三方应用授权已开启。
+
+| 接口 | API 编码 | 操作方式 | 地址 |
+| --- | --- | --- | --- |
+| 付款申请单保存 | `ap_payapply_save` | 保存 | `/kapi/v2/bo13/ap/ap_payapply/ap_payapply_save` |
+| 付款申请单查询 | `ap_payapply_query` | 查询 | `/kapi/v2/bo13/ap/ap_payapply/ap_payapply_query` |
+| 付款申请单按来源编号查询 | `ap_payapply_query_trd` | 查询 | `/kapi/v2/bo13/ap/ap_payapply/ap_payapply_query_trd` |
+
+通用地址模板 `https://ryhk.test.kdgalaxy.com/kapi/v2/bo13/{appId}/{formId}/{servicename}`，本组 `appId = ap`、`formId = ap_payapply`。
+
+**保存请求（实测通过的原样报文）**
+
+`data` 为单张单据对象，分页参数在外层。空字符串按「未填」处理，基础资料必须成套传入。
+
+```json
+{"data":{
+ "billno":"FKSQ-API-20261223-01",
+ "billstatus":"A",
+ "applyorg_id":"100000","applyorg_masterid":"100000","applyorg_number":"ryhk.test",
+ "applyorg_name":"广东茹翼航空科技有限责任公司","applyorg_simplename":"茹翼航空",
+ "settleorg_id":"100000","settleorg_masterid":"100000","settleorg_number":"ryhk.test",
+ "settleorg_name":"广东茹翼航空科技有限责任公司","settleorg_simplename":"茹翼航空",
+ "payorg_id":"100000","payorg_masterid":"100000","payorg_number":"ryhk.test",
+ "payorg_name":"广东茹翼航空科技有限责任公司","payorg_simplename":"茹翼航空",
+ "billtype_id":"668016814621498368","billtype_masterid":"668016814621498368",
+ "billtype_number":"ap_payapply_oth_BT_S","billtype_name":"其他付款申请",
+ "paycurrency_id":"1","paycurrency_masterid":"1","paycurrency_number":"CNY","paycurrency_name":"人民币",
+ "paycurrency_sign":"￥","paycurrency_isshowsign":true,"paycurrency_priceprecision":2,"paycurrency_amtprecision":2,
+ "settlecurrency_id":"1","settlecurrency_masterid":"1","settlecurrency_number":"CNY","settlecurrency_name":"人民币",
+ "settlecurrency_sign":"￥","settlecurrency_isshowsign":true,"settlecurrency_priceprecision":2,"settlecurrency_amtprecision":2,
+ "applydate":"2026-12-23","exchangerate":"1",
+ "applyamount":"1","appseleamount":"1","approvalamount":"1","aprseleamount":"1",
+ "applycause":"飞书联调测试 [飞书来源编号:202612230001]","trdbillno":"202612230001",
+ "entry":[{
+   "e_rectunittype":"bos_user","e_asstacttype":"bd_supplier",
+   "e_applyamount":"1","e_appseleamount":"1","e_approvedamt":"1","e_approvedseleamt":"1",
+   "e_duedate":"2026-12-23","e_payamount":"0","e_pretaxamt":"0","e_paidamt":"0",
+   "e_remark":"","e_corebillno":"","e_settlerate":"1","e_settleratedate":"2026-12-23",
+   "e_freezestate":"unfreeze","e_paymentchannel":"notbei"
+ }]
+},"pageSize":10,"pageNo":1}
+```
+
+**保存响应**
+
+```json
+{"data":{"failCount":"0","result":[{"billIndex":0,"billStatus":true,
+ "entryIds":{"entry":["2640645882852147200"]},"errors":[],
+ "id":"2640645883154138112","keys":{"trdbillno":"202612230001"},
+ "number":"FKSQ-API-20261223-01","type":"Add"}],"successCount":"1"},
+ "errorCode":"0","message":null,"status":true}
+```
+
+同一请求体第二次发送时，仅 `type` 变为 `Update`，`id`、`number`、分录 id 全部不变。
+
+**查询请求**
+
+```json
+{"data":{"trdbillno":"202612230001"},"pageSize":10,"pageNo":1}
+```
+
+`ap_payapply_query` 用 `{"data":{"billno":"FKSQ-API-20261223-01"}}`，其余相同。两个查询接口各自只有一个等值条件，条件为「与」关系，同一接口内多条件任一留空即查不到，调用方只传需要的那一个条件键。
+
+**响应结构**
+
+```json
+{"data":{"filter":"[applyorg in (100000) AND 1 = 1 AND trdbillno = '202612230001']",
+ "lastPage":true,"pageNo":1,"pageSize":10,"rows":[{...}],"totalCount":1},
+ "errorCode":"0","message":null,"status":true}
+```
+
+**判定口径**
+
+| 场景 | 成功判据 | 失败含义 |
+| --- | --- | --- |
+| 保存 | `errorCode = "0"` 且 `status = true` 且 `data.successCount = "1"` 且 `data.result[0].billStatus = true` | `400` 平台参数必填缺失；`603` 业务校验失败（组织权限、基础资料校验等）。错误详情在 `data.result[0].errors[].rowMsg`。HTTP 200 不代表成功 |
+| 查询 | `errorCode = "0"` 且 `totalCount = 1` | `totalCount = 0` 未命中；`> 1` 视为来源编号重复，须报警转人工 |
+
+**实测得到的行为约束**
+
+1. 基础资料字段全部成套必填：`_id`、`_masterid`、`_number`、`_name`、`_simplename`（币种另有 `_sign`、精度、`_isshowsign`）。只传 `_number` 会被判缺参。组织编码为 `ryhk.test`，`id` 与 `masterid` 为 `100000`，与编码不同名。
+2. `billno` 在接口层为必填非空。中间件需自行生成单据编号（本次用 `FKSQ-API-` 前缀临时编号），或后续把该参数的必填改「否」后交系统按编码规则生成。
+3. `approvalamount`、`aprseleamount` 不会由 `applyamount` 自动带出。不传时为 0，需显式传值，否则单据核准金额为 0。
+4. 明细「收款单位」的值字段名尚未确定：返回中只有 `e_rectunittype`、`e_assacct`、`e_assacctname`，本次未传收款方仍可保存成功，页面样单的收款单位是人员「测试」。需另行确认业务上是否由收款方类型或付款用途带出。
+5. 候选键：表头 `trdbillno` 加分录 `e_corebillno`。分录 `e_corebillno` 在无核心单据时为空，多条明细可能候选键重复，尚未用「一条有值一条为空」验证，多明细场景须先补测。
+6. 接口层的「必填」指键必须存在且非空，字符串 `""` 与 `null` 均判为未填。
+
+#### 待甲方确认
+
+1. **改模板的权限与安排。** 由甲方指定有权编辑该支付模板的飞书审批管理员，在约定窗口先发布并验证测试模板。改完通知财务提单负责人和 B 模块联调负责人，同步模板版本、控件 ID、选项值和生效时间。若当前账号无权限，由甲方管理员操作或通过正式授权处理。
+2. **存量与提单流程。** 确认新必填项对存量未完结、重提、历史回补及其他入口发起的支付申请有何影响。飞书后台改动对修改后提交的审批生效，旧实例可能缺少新字段。存量缺字段时暂停同步，按甲方确认的补录或重提流程处理。上线前验证桌面端、移动端和现有自动发起入口。 [飞书审批常见问题](https://www.feishu.cn/hc/zh-CN/articles/360045410394-%E5%AE%A1%E6%89%B9%E5%B8%B8%E8%A7%81%E9%97%AE%E9%A2%98)
+3. **金蝶选项动态读取。** 验证当前飞书租户能否用外部选项按类型读取金蝶现有资料，并在审批详情稳定带回名称和编码。若不支持动态读取或编码回带，保留必填文本编码字段，由提单人根据甲方提供的资料填写，在建单前按编码核验金蝶资料是否存在且有效。 [飞书审批外部选项相关说明](https://www.feishu.cn/hc/zh-CN/articles/360049067392-%E9%A3%9E%E4%B9%A6%E5%AE%A1%E6%89%B9%E5%8A%9F%E8%83%BD%E6%9B%B4%E6%96%B0%E6%97%A5%E5%BF%97)
