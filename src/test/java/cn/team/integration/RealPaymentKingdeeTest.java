@@ -1,0 +1,46 @@
+package cn.team.integration;
+
+import cn.team.integration.business.finance.FinanceService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Path;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+
+class RealPaymentKingdeeTest {
+    private final ObjectMapper json = new ObjectMapper();
+
+    @Test
+    void paymentOverrideKeepsPackagedWidgetsAndVerifiesApprovedInstanceWithoutAnErpWrite() throws Exception {
+        var api = mock(EnterpriseApiClient.class);
+        var sample = json.readTree(Path.of("examples/simulated-approval-samples/payment.json").toFile());
+        var approval = (ObjectNode) sample.path("details");
+        var form = (ArrayNode) approval.path("form");
+        for (var widget : form) {
+            if ("widget16510493228640001".equals(widget.path("id").asText())) {
+                ((ObjectNode) widget).putObject("value").put("accountId", "TEST-ACCOUNT-REFERENCE");
+            }
+        }
+        var overrides = json.createObjectNode();
+        overrides.putObject(RealPaymentKingdee.TEST_APPROVAL_CODE)
+                .putObject("fieldValuePointers").put("bankAccountRef", "/accountId");
+        when(api.config("finance-preview.json")).thenReturn(overrides);
+        when(api.config("payment-kingdee.json")).thenReturn(json.createObjectNode());
+        when(api.readApproval("MOCK-PAYMENT")).thenReturn(approval);
+
+        var delivery = new CommonDeliveryApi(null, null, api, new FinanceService(null), null, null, json);
+        assertEquals(Map.of("state", "PAYMENT_FIELDS_MAPPED"), delivery.checkFinance("MOCK-PAYMENT"));
+        org.mockito.Mockito.verify(api).config("finance-preview.json");
+        org.mockito.Mockito.verify(api).pointsToKingdeeTestAccount();
+        org.mockito.Mockito.verify(api).readApproval("MOCK-PAYMENT");
+        org.mockito.Mockito.verify(api).config("payment-kingdee.json");
+        verifyNoMoreInteractions(api);
+    }
+}

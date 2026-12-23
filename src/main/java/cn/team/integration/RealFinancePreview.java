@@ -49,10 +49,29 @@ class RealFinancePreview implements ApplicationRunner {
             throw new IllegalArgumentException("Configure integration.real-test.finance-instance");
         }
         JsonNode rules = api.config("finance-preview.json");
+        var approval = api.readApproval(instanceId);
+        String code = approval.path("approval_code").asText();
+        if (RealPaymentKingdee.TEST_APPROVAL_CODE.equals(code)
+                || "PAYMENT".equals(rules.path(code).path("type").asText())) {
+            var paymentRules = rules();
+            var paymentRule = paymentRules.path(code);
+            var document = preview(approval, paymentRules);
+            if (document.businessType() != Models.Business.PAYMENT) {
+                throw new IllegalArgumentException("Expected a payment approval rule");
+            }
+            var payment = new RealPaymentKingdee(api, json);
+            if (List.of("true").equals(args.getOptionValues("integration.real-test.finance-save-draft"))) {
+                payment.saveDraft(document, paymentRule);
+            } else {
+                LoggerFactory.getLogger(RealFinancePreview.class).info("Payment validation: {}",
+                        payment.check(document, paymentRule).get("state"));
+            }
+            return;
+        }
         if (!rules.isObject() || rules.isEmpty()) {
             throw new IllegalArgumentException("Configure finance-preview.json");
         }
-        process(api.readApproval(instanceId), rules, ocrExecutable,
+        process(approval, rules, ocrExecutable,
                 List.of("true").equals(args.getOptionValues("integration.real-test.finance-save-draft")));
     }
 
@@ -125,7 +144,23 @@ class RealFinancePreview implements ApplicationRunner {
             if (!(configured instanceof ObjectNode overrides)) {
                 throw new IllegalArgumentException("Expected finance-preview.json to contain template rules");
             }
-            rules.setAll(overrides);
+            overrides.fields().forEachRemaining(entry -> {
+                JsonNode original = rules.path(entry.getKey());
+                if ("PAYMENT".equals(original.path("type").asText())
+                        && entry.getValue() instanceof ObjectNode override
+                        && "PAYMENT".equals(override.path("type").asText("PAYMENT"))) {
+                    var merged = ((ObjectNode) original).deepCopy();
+                    merged.setAll(override);
+                    for (String key : List.of("fields", "lineFields")) {
+                        if (override.path(key) instanceof ObjectNode controls) {
+                            merged.set(key, ((ObjectNode) original.path(key)).deepCopy().setAll(controls));
+                        }
+                    }
+                    rules.set(entry.getKey(), merged);
+                } else {
+                    rules.set(entry.getKey(), entry.getValue());
+                }
+            });
             if (api.pointsToKingdeeTestAccount()) {
                 addVerifiedExpenseQuery(rules);
             }
@@ -293,12 +328,16 @@ class RealFinancePreview implements ApplicationRunner {
             throw new IllegalArgumentException("Missing Feishu applicant");
         }
         JsonNode form = form(approval);
-        var fields = values(form, rule.path("fields"));
+        var fields = values(form, rule.path("fields"),
+                business == Models.Business.PAYMENT ? rule.path("fieldValuePointers") : null);
         if (business == Models.Business.EXPENSE) {
             fields.put("expenseType", type);
             if (rule.hasNonNull("currency")) {
                 fields.putIfAbsent("currency", rule.path("currency").asText());
             }
+        }
+        if (business == Models.Business.PAYMENT && rule.hasNonNull("currency")) {
+            fields.putIfAbsent("currency", rule.path("currency").asText());
         }
         JsonNode included = rule.path("includedTravelExtras");
         if (!included.isMissingNode()) {
@@ -310,7 +349,8 @@ class RealFinancePreview implements ApplicationRunner {
         }
         var lines = new ArrayList<Map<String, Object>>();
         for (JsonNode row : details) {
-            lines.add(values(row, rule.path("lineFields")));
+            lines.add(values(row, rule.path("lineFields"),
+                    business == Models.Business.PAYMENT ? rule.path("lineValuePointers") : null));
         }
         if (rule.path("deriveAmountFromLines").asBoolean(false) && !fields.containsKey("amount")) {
             BigDecimal total = BigDecimal.ZERO;
@@ -365,13 +405,19 @@ class RealFinancePreview implements ApplicationRunner {
         return values;
     }
 
-    private Map<String, Object> values(JsonNode controls, JsonNode mapping) {
+    private Map<String, Object> values(JsonNode controls, JsonNode mapping, JsonNode valuePointers) {
         if (!mapping.isObject() || mapping.isEmpty()) {
             throw new IllegalArgumentException("Missing finance control mapping");
         }
         var fields = new LinkedHashMap<String, Object>();
         mapping.fields().forEachRemaining(field -> {
             JsonNode value = control(controls, field.getValue().asText());
+            if (valuePointers != null && valuePointers.has(field.getKey())) {
+                String pointer = valuePointers.path(field.getKey()).asText();
+                if (!pointer.startsWith("/") || (value = value.at(pointer)).isMissingNode() || value.isNull()) {
+                    throw new IllegalArgumentException("Missing configured payment value: " + field.getKey());
+                }
+            }
             Object normalized = json.convertValue(value, Object.class);
             if (("expenseDate".equals(field.getKey()) || "paymentDate".equals(field.getKey()))
                     && value.isTextual() && value.asText().contains("T")) {

@@ -3,3 +3,5 @@ target/
 *.iml
 /BCD模拟联调包.zip
 /data/
+examples/*.local.json
+/output/

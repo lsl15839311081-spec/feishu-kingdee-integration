@@ -13,11 +13,16 @@ final class RealFinanceDraftPayload {
     private RealFinanceDraftPayload() {}
 
     static ObjectNode build(Models.DocumentRequest document, JsonNode contract, ObjectMapper json) {
+        return build(document, contract, json, "expenseItemCode");
+    }
+
+    static ObjectNode build(Models.DocumentRequest document, JsonNode contract, ObjectMapper json,
+                            String requiredLineField) {
         if (!(contract.path("request") instanceof ObjectNode template)
                 || !(contract.path("lineTemplate") instanceof ObjectNode lineTemplate)
                 || !contract.path("headerFields").has("source")
                 || !contract.path("lineFields").has("amount")
-                || !contract.path("lineFields").has("expenseItemCode")
+                || !contract.path("lineFields").has(requiredLineField)
                 || document.lines().isEmpty()) {
             throw new IllegalArgumentException("Missing finance draft template or approval detail");
         }
