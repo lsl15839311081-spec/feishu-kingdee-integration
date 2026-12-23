@@ -219,12 +219,8 @@ function renderCommonApprovals() {
   button.onclick = () => openApproval(x);
   cell.append(button);
   td(row, templateNames[x.approval_code]);
-<<<<<<< Updated upstream
-  appendApprovalIdentity(row,x.instance_id);
-=======
   td(row, x.application_type || "—");
-  td(row, "真实飞书");
->>>>>>> Stashed changes
+  appendApprovalIdentity(row,x.instance_id);
   td(row, approvalState(x.approval_status));
 const sync = td(row, ({AWAITING_ERP:"待金蝶接口",NEEDS_MAPPING:"待字段映射",WAITING_APPROVAL:"等待审批",FAILED:"验证异常",VERIFIED:"已核对"})[x.sync_status] || "待处理");
   if (["EXPENSE", "PAYMENT"].includes(activeModule) && x.approval_status === "APPROVED") {
@@ -241,15 +237,9 @@ const sync = td(row, ({AWAITING_ERP:"待金蝶接口",NEEDS_MAPPING:"待字段�
   td(row, x.updated_at ? new Date(x.updated_at).toLocaleString("zh-CN") : "—");
   body.append(row);
  }
-<<<<<<< Updated upstream
- if (!rows.length) {
-  const row = document.createElement("tr");
-  td(row, "暂无真实审批记录").colSpan = 7; body.append(row);
-=======
   if (!rows.length) {
    const row = document.createElement("tr");
-   td(row, "暂无真实审批记录").colSpan = 7; body.append(row);
->>>>>>> Stashed changes
+   td(row, "暂无真实审批记录").colSpan = 8; body.append(row);
  }
 }
 async function checkFinanceAmount(instanceId) {
@@ -361,70 +351,12 @@ async function dError(response){
  try{const d=await response.json();return d.message||d.error||("HTTP "+response.status);}catch{return "HTTP "+response.status;}
 }
 function loadDModule(){
-<<<<<<< Updated upstream
  if(activeModule==="ASSET"){
   loadDAssetCards();
-  loadDAssetApprovals();
   loadDAssetVisible();
  } else if(activeModule==="BUDGET"){
   loadDBudgets();
  }
-}
-let dAssetApprovalRequest=0;
-async function loadDAssetApprovals(){
- const body=el("d-asset-approvals-body");
- if(!body)return;
- const request=++dAssetApprovalRequest;
- const rows=commonApprovals.filter(x=>x.business_type==="ASSET");
- body.replaceChildren();
- if(!rows.length){
-  const row=document.createElement("tr");td(row,"暂无真实固定资产审批").colSpan=7;body.append(row);
-  el("d-asset-approvals-result").textContent="D 模块的资产表单控件解析已就绪，当前没有可校验的真实资产审批。";
-  return;
- }
- const checks=[];
- for(const x of rows){
-  const row=document.createElement("tr");
-  const first=td(row,""), link=document.createElement("button");
-  link.className="record-link";link.textContent=x.serial_no||x.instance_id;
-  link.onclick=()=>openApproval(x);first.append(link);
-  appendApprovalIdentity(row,x.instance_id);
-  td(row,approvalState(x.approval_status));
-  td(row,dStageText[x.sync_status]||x.sync_status||"待处理");
-  const check=td(row,"正在校验…");
-  td(row,x.last_error||"—");
-  body.append(row);
-  checks.push((async()=>{
-   try{
-    const response=await fetch("/api/delivery/common/approvals/"+encodeURIComponent(x.instance_id)+"/preview",{cache:"no-store"});
-    if(!response.ok)throw Error(await dError(response));
-    const d=await response.json();
-    if(request!==dAssetApprovalRequest)return;
-    const action=dActionText[d.action]||d.action||"字段正常";
-    const lines=d.lineCount!==undefined?" · "+d.lineCount+" 行":"";
-    // Only requisition is mapped and field-validated here. Change/disposal
-    // previews return AWAITING_ERP with the missing Kingdee-contract reason;
-    // showing “字段验证通过” for those would overstate what was checked.
-    let stage=d.stage==="AWAITING_ERP"&&d.action==="REQUISITION"
-      ?"字段验证通过":(dStageText[d.stage]||d.stage||"已校验");
-    if(d.stage==="AWAITING_ERP"&&d.action!=="REQUISITION"&&d.reason)stage=d.reason;
-    check.textContent=action+lines+" · "+stage;
-    check.title=d.reason||"";
-   }catch(error){
-    if(request===dAssetApprovalRequest){check.textContent="校验失败";check.title=error.message||"";}
-   }
-  })());
- }
- el("d-asset-approvals-result").textContent="共 "+rows.length+" 条真实固定资产审批；校验通过后仍等待金蝶目标单据接口。";
- await Promise.all(checks);
-=======
-  if(activeModule==="ASSET"){
-   loadDAssetCards();
-   loadDAssetVisible();
-  } else if(activeModule==="BUDGET"){
-   loadDBudgets();
-  }
->>>>>>> Stashed changes
 }
 let dAssetCardsRequest=0;
 async function loadDAssetCards(){

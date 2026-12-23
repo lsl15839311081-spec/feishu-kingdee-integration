@@ -1,9 +1,5 @@
 <!DOCTYPE html>
-<<<<<<< Updated upstream
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>茹翼航空 · 业务联通管理</title><link rel="stylesheet" href="/dashboard.css"><link rel="stylesheet" href="/delivery.css?v=20261222-foundation"><script defer src="/foundation.js?v=20261223-real-person"></script><script defer src="/delivery.js?v=20261223-applicant-outbound"></script></head>
-=======
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>茹翼航空 · 业务联通管理</title><link rel="stylesheet" href="/dashboard.css"><link rel="stylesheet" href="/delivery.css?v=20261222-foundation"><script defer src="/foundation.js?v=20261223-real-person"></script><script defer src="/delivery.js?v=20261223-application-type"></script></head>
->>>>>>> Stashed changes
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>茹翼航空 · 业务联通管理</title><link rel="stylesheet" href="/dashboard.css"><link rel="stylesheet" href="/delivery.css?v=20261222-foundation"><script defer src="/foundation.js?v=20261223-real-person"></script><script defer src="/delivery.js?v=20261223-applicant-outbound-application-type"></script></head>
 <body><header class="topbar"><div class="brand"><span class="brand-icon">↔</span><div><strong>茹翼航空</strong><small>业务联通管理平台</small></div></div><div class="top-right"><span class="environment"><span class="dot"></span>金蝶测试账套</span></div></header>
 <main><div class="page-title"><div><h1>业务同步管理</h1><p class="subtitle">审批、金蝶单据与同步记录集中查看</p></div><button id="reload" class="secondary">刷新记录</button></div>
 <nav class="business-nav" aria-label="业务分类">
@@ -29,14 +25,6 @@
   <div class="table-scroll"><table><thead><tr><th>卡片编号</th><th>资产编码</th><th>资产名称</th><th>资产原值</th><th>组织</th><th>单据状态</th></tr></thead><tbody id="d-asset-cards-body"><tr><td colspan="6" class="empty">点击“查询真实卡片”读取金蝶资产卡片</td></tr></tbody></table></div>
   <p id="d-asset-cards-result" class="result-message" role="status"></p>
 </section>
-<<<<<<< Updated upstream
-<section class="panel records d-module-panel" data-view="ASSET" hidden>
-  <div class="panel-head"><div><h2>D 模块 · 固定资产审批字段校验</h2><p>按真实飞书控件 ID 解析领用、转移、处置字段并执行 D 模块业务校验</p></div><button class="secondary" id="d-asset-approvals-load" type="button">刷新校验</button></div>
-  <div class="table-scroll"><table><thead><tr><th>飞书审批编号</th><th>申请人</th><th>所属部门</th><th>审批状态</th><th>同步阶段</th><th>D 字段校验</th><th>说明</th></tr></thead><tbody id="d-asset-approvals-body"><tr><td colspan="7" class="empty">正在读取资产审批…</td></tr></tbody></table></div>
-  <p id="d-asset-approvals-result" class="result-message" role="status"></p>
-</section>
-=======
->>>>>>> Stashed changes
 <details class="technical-details" data-view="ASSET" hidden open>
   <summary>D 模块 · 资产可见范围（演示数据）</summary>
   <section class="panel">
@@ -110,8 +98,4 @@
   <div class="table-scroll"><table class="foundation-table"><thead><tr><th>业务模块</th><th>申请人 / 工号</th><th>所属部门</th><th>组织编码（飞书 → 金蝶）</th><th>员工编码（飞书 → 金蝶）</th><th>部门编码（飞书 → 金蝶）</th><th>结果</th></tr></thead><tbody id="foundation-test-results"></tbody></table></div>
   <p id="foundation-test-status" class="result-message" role="status">等待测试</p>
 </section>
-<<<<<<< Updated upstream
-<section class="panel records" id="common-panel" hidden><div class="panel-head"><div><h2 id="common-title">审批记录</h2><p>查看已获取的真实审批，点击飞书审批编号可查看明细</p></div><button id="common-refresh" class="primary">读取审批</button></div><div class="table-scroll"><table><thead><tr><th>飞书审批编号</th><th>审批名称</th><th>申请人</th><th>所属部门</th><th>审批状态</th><th>同步状态</th><th>更新时间</th></tr></thead><tbody id="common-records"></tbody></table></div><p id="common-result" class="result-message" role="status"></p></section><dialog id="approval-dialog"><div class="dialog-header"><div><h2 id="dialog-title">审批明细</h2><p id="dialog-status"></p></div><button class="secondary" id="close-dialog" type="button">关闭</button></div><div id="dialog-fields"></div></dialog><footer><span>交付初版 · 测试环境</span><span>飞书通用版 · 金蝶 AI 星空</span></footer></main></body></html>
-=======
-<section class="panel records" id="common-panel" hidden><div class="panel-head"><div><h2 id="common-title">审批记录</h2><p>查看已获取的真实审批，点击飞书审批编号可查看明细</p></div><button id="common-refresh" class="primary">读取审批</button></div><div class="table-scroll"><table><thead><tr><th>飞书审批编号</th><th>审批名称</th><th>申请类型</th><th>来源</th><th>审批状态</th><th>同步状态</th><th>更新时间</th></tr></thead><tbody id="common-records"></tbody></table></div><p id="common-result" class="result-message" role="status"></p></section><dialog id="approval-dialog"><div class="dialog-header"><div><h2 id="dialog-title">审批明细</h2><p id="dialog-status"></p></div><button class="secondary" id="close-dialog" type="button">关闭</button></div><div id="dialog-fields"></div></dialog><footer><span>交付初版 · 测试环境</span><span>飞书通用版 · 金蝶 AI 星空</span></footer></main></body></html>
->>>>>>> Stashed changes
+<section class="panel records" id="common-panel" hidden><div class="panel-head"><div><h2 id="common-title">审批记录</h2><p>查看已获取的真实审批，点击飞书审批编号可查看明细</p></div><button id="common-refresh" class="primary">读取审批</button></div><div class="table-scroll"><table><thead><tr><th>飞书审批编号</th><th>审批名称</th><th>申请类型</th><th>申请人</th><th>所属部门</th><th>审批状态</th><th>同步状态</th><th>更新时间</th></tr></thead><tbody id="common-records"></tbody></table></div><p id="common-result" class="result-message" role="status"></p></section><dialog id="approval-dialog"><div class="dialog-header"><div><h2 id="dialog-title">审批明细</h2><p id="dialog-status"></p></div><button class="secondary" id="close-dialog" type="button">关闭</button></div><div id="dialog-fields"></div></dialog><footer><span>交付初版 · 测试环境</span><span>飞书通用版 · 金蝶 AI 星空</span></footer></main></body></html>

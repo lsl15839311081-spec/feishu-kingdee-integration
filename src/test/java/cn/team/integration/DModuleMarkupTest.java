@@ -52,9 +52,9 @@ class DModuleMarkupTest {
 
         assertThat(html)
                 .doesNotContain("D 模块 · 固定资产审批字段校验", "id=\"d-asset-approvals-load\"", "id=\"d-asset-approvals-body\"")
-                .contains("id=\"d-asset-cards-refresh\"", "<th>审批名称</th><th>申请类型</th><th>来源</th>");
+                .contains("id=\"d-asset-cards-refresh\"", "<th>审批名称</th><th>申请类型</th><th>申请人</th><th>所属部门</th>");
         assertThat(js)
                 .doesNotContain("loadDAssetApprovals", "d-asset-approvals")
-                .contains("td(row, x.application_type || \"—\");", "colSpan = 7");
+                .contains("td(row, x.application_type || \"—\");", "appendApprovalIdentity(row,x.instance_id);", "colSpan = 8");
     }
 }
