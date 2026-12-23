@@ -75,6 +75,20 @@ public class EnterpriseApiClient {
         return result;
     }
 
+    /** Diagnostic GET call for the temporary read-only D-module contract probe. */
+    JsonNode probeKingdeeGet(String path) throws Exception {
+        if(path==null||!path.matches("/kapi/v[23]/(?:fa|kmeta)/[A-Za-z0-9_/-]+(?:\\?[A-Za-z0-9_=.&%+\\-]+)?"))
+            throw new IllegalArgumentException("Only Kingdee fa/kmeta paths can be probed");
+        var builder=HttpRequest.newBuilder(URI.create(kingdee+path)).timeout(Duration.ofSeconds(25)).GET();
+        kingdeeHeaders().forEach(builder::header);
+        var response=client.send(builder.build(),HttpResponse.BodyHandlers.ofString());
+        var result=json.createObjectNode();
+        result.put("httpStatus",response.statusCode());
+        try { result.set("body",json.readTree(response.body())); }
+        catch(Exception parse) { result.put("rawBody",response.body()); }
+        return result;
+    }
+
     JsonNode kingdeeCall(String path,Map<String,String> headers,Object body) throws Exception {
         if(!path.matches("/v2/[A-Za-z0-9_/-]+")) throw new IllegalArgumentException("Invalid Kingdee API path");
         JsonNode result=post(kingdee+"/kapi"+path,body,headers);

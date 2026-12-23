@@ -19,13 +19,15 @@ class DModuleContractProbeApi {
         this.api = api;
     }
 
-    record ProbeRequest(String path, Object body) {}
+    record ProbeRequest(String path, Object body, String method) {}
 
     @PostMapping("/kingdee-probe")
     Map<String,Object> probe(@RequestBody ProbeRequest request) throws Exception {
         if (request == null || request.path() == null)
             throw new IllegalArgumentException("Missing Kingdee path");
-        JsonNode result = api.probeKingdee(request.path(), request.body());
+        JsonNode result = "GET".equalsIgnoreCase(request.method())
+                ? api.probeKingdeeGet(request.path())
+                : api.probeKingdee(request.path(), request.body());
         return Map.of("path", request.path(), "result", result);
     }
 
