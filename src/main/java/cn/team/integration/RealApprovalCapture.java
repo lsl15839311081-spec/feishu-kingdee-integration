@@ -1,5 +1,7 @@
 package cn.team.integration;
 
+import cn.team.integration.business.assets.AssetAction;
+import cn.team.integration.business.assets.FeishuAssetFormAdapter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
@@ -20,16 +22,19 @@ class RealApprovalCapture {
     private final ObjectMapper json;
     private final RealBusinessDispatch dispatch;
     private final PurchaseApprovalPoll purchase;
+    private final FeishuAssetFormAdapter assetAdapter;
 
     private final String purchaseTemplate;
 
     RealApprovalCapture(EnterpriseApiClient api, JdbcTemplate db, ObjectMapper json, RealBusinessDispatch dispatch, PurchaseApprovalPoll purchase,
+                        FeishuAssetFormAdapter assetAdapter,
                         @Value("${integration.real-test.purchase-template:D5E955E3-2E7A-4202-8963-C352F45AE7F5}") String purchaseTemplate) {
         this.api = api;
         this.db = db;
         this.json = json;
         this.dispatch = dispatch;
         this.purchase = purchase;
+        this.assetAdapter = assetAdapter;
         this.purchaseTemplate = purchaseTemplate;
     }
 
@@ -132,9 +137,31 @@ class RealApprovalCapture {
         return fields;
     }
     List<Map<String,Object>> records() {
-        return db.queryForList("""
-            SELECT a.instance_id,JSON_UNQUOTE(JSON_EXTRACT(a.raw_payload,'$.serial_number')) serial_no,a.approval_code,a.business_type,a.approval_status,a.updated_at,t.status sync_status,t.last_error FROM approval_record a LEFT JOIN sync_task t ON t.task_key=CONCAT('REAL_BUSINESS:',a.instance_id) WHERE a.approval_code IS NOT NULL AND a.business_type<>'PROCUREMENT' AND a.approval_code<>?
+        var rows=db.queryForList("""
+            SELECT a.instance_id,JSON_UNQUOTE(JSON_EXTRACT(a.raw_payload,'$.serial_number')) serial_no,a.approval_code,a.business_type,a.approval_status,a.updated_at,t.status sync_status,t.last_error,a.raw_payload FROM approval_record a LEFT JOIN sync_task t ON t.task_key=CONCAT('REAL_BUSINESS:',a.instance_id) WHERE a.approval_code IS NOT NULL AND a.business_type<>'PROCUREMENT' AND a.approval_code<>?
             ORDER BY serial_no DESC,a.created_at DESC LIMIT 500
             """, purchaseTemplate);
+        for(int i=0;i<rows.size();i++) {
+            var record=new LinkedHashMap<>(rows.get(i));
+            Object raw=(Object)record.remove("raw_payload");
+            record.put("application_type",applicationType(record.get("business_type"),raw));
+            rows.set(i,record);
+        }
+        return rows;
+    }
+
+    private String applicationType(Object businessType,Object rawPayload) {
+        if(!"ASSET".equals(String.valueOf(businessType)))return "—";
+        try {
+            JsonNode raw=json.readTree(String.valueOf(rawPayload));
+            var normalized=assetAdapter.normalize(raw,null);
+            return switch(AssetAction.parse(Objects.toString(normalized.fields().get("actionType"),""))) {
+                case REQUISITION -> "领用";
+                case CHANGE -> "转移";
+                case DISPOSAL -> "处置";
+            };
+        } catch(Exception invalid) {
+            return "—";
+        }
     }
 }

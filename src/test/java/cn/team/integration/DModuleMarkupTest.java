@@ -38,16 +38,23 @@ class DModuleMarkupTest {
     }
 
     @Test
-    void onlyRequisitionPreviewCanClaimFieldValidation() throws Exception {
+    void assetValidationPanelIsRemovedAndCommonRecordsShowApplicationType() throws Exception {
+        String html;
+        try (var stream = getClass().getResourceAsStream("/static/delivery.html")) {
+            assertThat(stream).isNotNull();
+            html = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
         String js;
         try (var stream = getClass().getResourceAsStream("/static/delivery.js")) {
             assertThat(stream).isNotNull();
             js = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }
 
+        assertThat(html)
+                .doesNotContain("D 模块 · 固定资产审批字段校验", "id=\"d-asset-approvals-load\"", "id=\"d-asset-approvals-body\"")
+                .contains("id=\"d-asset-cards-refresh\"", "<th>审批名称</th><th>申请类型</th><th>来源</th>");
         assertThat(js)
-                .contains("d.stage===\"AWAITING_ERP\"&&d.action===\"REQUISITION\"")
-                .contains("if(d.stage===\"AWAITING_ERP\"&&d.action!==\"REQUISITION\"&&d.reason)stage=d.reason;")
-                .doesNotContain("d.stage===\"AWAITING_ERP\"?\"字段验证通过\"");
+                .doesNotContain("loadDAssetApprovals", "d-asset-approvals")
+                .contains("td(row, x.application_type || \"—\");", "colSpan = 7");
     }
 }

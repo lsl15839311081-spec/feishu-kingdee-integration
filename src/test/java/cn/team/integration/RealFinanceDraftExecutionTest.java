@@ -118,7 +118,8 @@ class RealFinanceDraftExecutionTest {
         var foundation = mock(FoundationMappings.class);
         when(foundation.resolveApproval(anyString(),anyString(),anyString(),anyString())).thenReturn(new FoundationMappings.ApprovalCodes("TEST-ORG","",""));
         var dispatch = new RealBusinessDispatch(api, db, json, new FinanceService(null), null, null, foundation);
-        var capture = new RealApprovalCapture(api, db, json, dispatch, mock(PurchaseApprovalPoll.class), "PURCHASE");
+        var capture = new RealApprovalCapture(api, db, json, dispatch, mock(PurchaseApprovalPoll.class),
+                new cn.team.integration.business.assets.FeishuAssetFormAdapter(json), "PURCHASE");
 
         assertTrue((boolean) capture.refresh().getFirst().get("success"));
         verify(api, never()).saveKingdee(anyString(), any(), anyString());

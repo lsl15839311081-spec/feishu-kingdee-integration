@@ -219,7 +219,12 @@ function renderCommonApprovals() {
   button.onclick = () => openApproval(x);
   cell.append(button);
   td(row, templateNames[x.approval_code]);
+<<<<<<< Updated upstream
   appendApprovalIdentity(row,x.instance_id);
+=======
+  td(row, x.application_type || "—");
+  td(row, "真实飞书");
+>>>>>>> Stashed changes
   td(row, approvalState(x.approval_status));
 const sync = td(row, ({AWAITING_ERP:"待金蝶接口",NEEDS_MAPPING:"待字段映射",WAITING_APPROVAL:"等待审批",FAILED:"验证异常",VERIFIED:"已核对"})[x.sync_status] || "待处理");
   if (["EXPENSE", "PAYMENT"].includes(activeModule) && x.approval_status === "APPROVED") {
@@ -236,9 +241,15 @@ const sync = td(row, ({AWAITING_ERP:"待金蝶接口",NEEDS_MAPPING:"待字段�
   td(row, x.updated_at ? new Date(x.updated_at).toLocaleString("zh-CN") : "—");
   body.append(row);
  }
+<<<<<<< Updated upstream
  if (!rows.length) {
   const row = document.createElement("tr");
   td(row, "暂无真实审批记录").colSpan = 7; body.append(row);
+=======
+  if (!rows.length) {
+   const row = document.createElement("tr");
+   td(row, "暂无真实审批记录").colSpan = 7; body.append(row);
+>>>>>>> Stashed changes
  }
 }
 async function checkFinanceAmount(instanceId) {
@@ -333,7 +344,6 @@ async function commonLoad() {
   el("material-records").replaceChildren();
   for(const x of materials){const row=document.createElement("tr");td(row,x.organization_code);td(row,x.material_code);td(row,x.material_name);td(row,x.unit_code);td(row,x.active?"有效":"停用");el("material-records").append(row);}
   renderCommonApprovals();
-  if (activeModule === "ASSET") loadDAssetApprovals();
   el("material-result").textContent = "已读取 " + materials.length + " 条真实物料";
  } catch {
   el("material-result").textContent = "公共资料读取失败";
@@ -342,8 +352,6 @@ async function commonLoad() {
 }
 el("material-refresh").onclick=async()=>{el("material-refresh").disabled=true;try{const r=await fetch("/api/delivery/common/materials/refresh",{method:"POST"});if(!r.ok)throw Error();await commonLoad();}catch{el("material-result").textContent="物料同步失败";}finally{el("material-refresh").disabled=false;}};
 el("common-refresh").onclick=async()=>{el("common-refresh").disabled=true;try{const r=await fetch("/api/delivery/common/approvals/refresh",{method:"POST"});if(!r.ok)throw Error();const results=await r.json();const selected=results.filter(x=>x.business===activeModule);el("common-result").textContent=selected.length?selected.map(x=>(templateNames[x.template]||modules[activeModule][0])+"："+(x.success?x.count+" 条":"同步失败")).join("；"):"当前模块暂无真实审批模板";await commonLoad();}catch{el("common-result").textContent="审批同步失败";}finally{el("common-refresh").disabled=false;}};
-const dActionText = {REQUISITION:"领用", CHANGE:"转移", DISPOSAL:"处置"};
-const dStageText = {AWAITING_ERP:"待金蝶接口", NEEDS_MAPPING:"待字段映射", WAITING_APPROVAL:"等待审批", FAILED:"验证异常", VERIFIED:"已核对"};
 function dFormatAmount(value){
  if(value===null||value===undefined||value==="")return "—";
  const n=Number(value);
@@ -353,6 +361,7 @@ async function dError(response){
  try{const d=await response.json();return d.message||d.error||("HTTP "+response.status);}catch{return "HTTP "+response.status;}
 }
 function loadDModule(){
+<<<<<<< Updated upstream
  if(activeModule==="ASSET"){
   loadDAssetCards();
   loadDAssetApprovals();
@@ -408,6 +417,14 @@ async function loadDAssetApprovals(){
  }
  el("d-asset-approvals-result").textContent="共 "+rows.length+" 条真实固定资产审批；校验通过后仍等待金蝶目标单据接口。";
  await Promise.all(checks);
+=======
+  if(activeModule==="ASSET"){
+   loadDAssetCards();
+   loadDAssetVisible();
+  } else if(activeModule==="BUDGET"){
+   loadDBudgets();
+  }
+>>>>>>> Stashed changes
 }
 let dAssetCardsRequest=0;
 async function loadDAssetCards(){
@@ -518,7 +535,6 @@ function dSetBudgetResult(text,kind){
 }
 el("d-asset-cards-refresh").onclick=loadDAssetCards;
 el("d-asset-cards-keyword").onkeydown=event=>{if(event.key==="Enter")loadDAssetCards();};
-el("d-asset-approvals-load").onclick=loadDAssetApprovals;
 el("d-asset-visible-load").onclick=loadDAssetVisible;
 el("d-asset-visible-keyword").onkeydown=event=>{if(event.key==="Enter")loadDAssetVisible();};
 el("d-budget-refresh").onclick=loadDBudgets;
