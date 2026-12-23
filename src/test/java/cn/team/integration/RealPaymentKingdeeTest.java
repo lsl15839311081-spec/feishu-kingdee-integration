@@ -35,7 +35,13 @@ class RealPaymentKingdeeTest {
         when(api.config("payment-kingdee.json")).thenReturn(json.createObjectNode());
         when(api.readApproval("MOCK-PAYMENT")).thenReturn(approval);
 
-        var delivery = new CommonDeliveryApi(null, null, api, new FinanceService(null), null, null, json);
+        var foundation = org.mockito.Mockito.mock(FoundationMappings.class);
+        org.mockito.Mockito.when(foundation.resolveApproval(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(new FoundationMappings.ApprovalCodes("", "", ""));
+        var dispatch = new RealBusinessDispatch(api, null, json, new FinanceService(null), null, null, foundation);
+        var delivery = new CommonDeliveryApi(null, null, api, dispatch, null, foundation);
         assertEquals(Map.of("state", "PAYMENT_FIELDS_MAPPED"), delivery.checkFinance("MOCK-PAYMENT"));
         org.mockito.Mockito.verify(api).config("finance-preview.json");
         org.mockito.Mockito.verify(api).pointsToKingdeeTestAccount();

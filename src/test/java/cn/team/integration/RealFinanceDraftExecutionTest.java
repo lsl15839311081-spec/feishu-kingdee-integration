@@ -73,7 +73,13 @@ class RealFinanceDraftExecutionTest {
                 {"data":{"billno":"BX-1"},"pageSize":10,"pageNo":1}
                 """))).thenReturn(present);
 
-        var delivery = new CommonDeliveryApi(null, null, api, new FinanceService(null), null, null, json);
+        var foundation = org.mockito.Mockito.mock(FoundationMappings.class);
+        org.mockito.Mockito.when(foundation.resolveApproval(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(new FoundationMappings.ApprovalCodes("", "", ""));
+        var dispatch = new RealBusinessDispatch(api, null, json, new FinanceService(null), null, null, foundation);
+        var delivery = new CommonDeliveryApi(null, null, api, dispatch, null, foundation);
         assertEquals(Map.of("state", "NO_DOCUMENT"), delivery.checkFinance(INSTANCE));
         assertEquals(Map.of("state", "AMOUNT_MISMATCH"), delivery.checkFinance(INSTANCE));
         runner.run(new DefaultApplicationArguments(WRITE));
