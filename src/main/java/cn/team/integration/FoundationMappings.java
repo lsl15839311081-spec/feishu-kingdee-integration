@@ -170,20 +170,23 @@ public class FoundationMappings implements ApplicationRunner {
     public TestReport testReport() throws Exception {
         Snapshot snapshot = current();
         Directory directory = snapshot.data();
-        if (directory.mode() != Mode.TEST) return new TestReport(snapshot.revision(), directory.mode(), List.of());
+
         var results = new ArrayList<TestResult>();
-        for (var business : List.of(Models.Business.PROCUREMENT, Models.Business.EXPENSE, Models.Business.PAYMENT, Models.Business.ASSET)) {
+        var businesses = directory.mode() == Mode.TEST
+                ? List.of(Models.Business.PROCUREMENT, Models.Business.EXPENSE, Models.Business.PAYMENT, Models.Business.ASSET)
+                : List.of(Models.Business.values());
+        for (var business : businesses) {
             for (Person person : directory.people()) {
                 Department department = directory.departments().stream()
-                        .filter(d -> d.code().equals(person.departmentCode())).findFirst().orElseThrow();
+                        .filter(d -> d.code().equals(person.departmentCode())).findFirst().orElse(null);
                 // Use only the source user ID, so organization and department are matched automatically.
-                var codes = resolveApproval(directory, Mode.TEST, person.feishuId(), "", "", "");
+                var codes = resolveApproval(directory, directory.mode(), person.feishuId(), "", "", "");
                 boolean passed = codes.missing().isEmpty()
                         && codes.organizationCode().equals(directory.organization().kingdeeCode())
                         && codes.applicantCode().equals(person.kingdeeCode())
-                        && codes.departmentCode().equals(department.kingdeeCode());
-                results.add(new TestResult(business, person.name(), person.employeeNo(), department.name(),
-                        directory.organization().feishuId(), person.feishuId(), department.feishuId(),
+                        && department != null && codes.departmentCode().equals(department.kingdeeCode());
+                results.add(new TestResult(business, person.name(), person.employeeNo(), department == null ? "" : department.name(),
+                        directory.organization().feishuId(), person.feishuId(), department == null ? "" : department.feishuId(),
                         codes, codes.missing(), passed));
             }
         }
@@ -254,7 +257,8 @@ public class FoundationMappings implements ApplicationRunner {
             if (person == null) throw new IllegalArgumentException("Empty person");
             required(person.name(), "Person name");
             unique(employeeNumbers, person.employeeNo(), "Employee number");
-            if (!departmentCodes.contains(person.departmentCode())) {
+            if (!(directory.mode() == Mode.VERIFIED && Objects.toString(person.departmentCode(), "").isBlank())
+                    && !departmentCodes.contains(person.departmentCode())) {
                 throw new IllegalArgumentException("Unknown department for employee " + person.employeeNo());
             }
             required(person.feishuId(), "Person Feishu ID");

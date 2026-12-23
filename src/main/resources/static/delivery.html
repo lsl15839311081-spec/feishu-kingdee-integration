@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>茹翼航空 · 业务联通管理</title><link rel="stylesheet" href="/dashboard.css"><link rel="stylesheet" href="/delivery.css?v=20261222-foundation"><script defer src="/foundation.js?v=20261222-mapping-tests"></script><script defer src="/delivery.js?v=20261223-mapping-null"></script></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>茹翼航空 · 业务联通管理</title><link rel="stylesheet" href="/dashboard.css"><link rel="stylesheet" href="/delivery.css?v=20261222-foundation"><script defer src="/foundation.js?v=20261223-real-person"></script><script defer src="/delivery.js?v=20261223-mapping-null"></script></head>
 <body><header class="topbar"><div class="brand"><span class="brand-icon">↔</span><div><strong>茹翼航空</strong><small>业务联通管理平台</small></div></div><div class="top-right"><span class="environment"><span class="dot"></span>金蝶测试账套</span></div></header>
 <main><div class="page-title"><div><h1>业务同步管理</h1><p class="subtitle">审批、金蝶单据与同步记录集中查看</p></div><button id="reload" class="secondary">刷新记录</button></div>
 <nav class="business-nav" aria-label="业务分类">
@@ -61,8 +61,8 @@
 </section>
 <section class="panel records" data-view="FOUNDATION" hidden id="foundation-panel">
   <div class="panel-head"><div><h2>组织与编码映射</h2><p id="foundation-state">正在读取基础数据…</p></div><div class="actions"><button class="secondary" id="foundation-reload">重新读取</button><button class="primary" id="foundation-edit">编辑映射</button></div></div>
-  <p class="note">当前预置自定义测试组织、部门和员工。测试编码仅供模拟映射使用。取得真实资料后，可在下方整体替换，并选择已核实的真实映射；确保两端编码与实际系统一致。</p>
-  <div class="catalog-toolbar"><label>数据类型 <select id="foundation-mode" disabled><option value="TEST">自定义测试数据</option><option value="VERIFIED">已核实真实数据</option></select></label></div>
+  <p class="note">维护飞书与金蝶组织、部门及人员的对应关系。真实人员可先建立映射，部门资料待核实后补充。</p>
+  <div class="catalog-toolbar"><label>数据类型 <select id="foundation-mode" disabled><option value="TEST">自定义测试数据</option><option value="VERIFIED">真实数据（可补充部门）</option></select></label></div>
   <h3>组织</h3>
   <div class="table-scroll"><table class="foundation-table"><thead><tr><th>组织名称</th><th>飞书组织 ID</th><th>金蝶组织编码</th></tr></thead><tbody id="foundation-organization"></tbody></table></div>
   <div class="panel-head"><h3>部门</h3><button class="secondary" id="foundation-add-department" hidden>新增部门</button></div>
@@ -70,7 +70,7 @@
   <div class="panel-head"><h3>员工</h3><button class="secondary" id="foundation-add-person" hidden>新增人员</button></div>
   <div class="table-scroll"><table class="foundation-table"><thead><tr><th>姓名</th><th>工号</th><th>内部部门编码</th><th>飞书用户 ID</th><th>金蝶员工编码</th><th class="foundation-row-action" hidden>操作</th></tr></thead><tbody id="foundation-people"></tbody></table></div>
   <div class="catalog-toolbar"><button class="secondary" id="foundation-export">导出 JSON 模板</button><label>导入整体替换文件 <input id="foundation-import" type="file" accept=".json,application/json"></label><button class="primary" id="foundation-save" hidden>保存并整体替换</button><button class="secondary" id="foundation-cancel" hidden>取消编辑</button></div>
-  <details class="foundation-note"><summary>数据替换格式及说明</summary><p>导出 JSON 后，修改 organization、departments、people 三部分并保存 UTF-8 文件，再导入预览。组织及人员的飞书 ID、金蝶编码均需填写；部门内部编码必须唯一，人员 departmentCode 对应部门的 code；工号、两端 ID 和编码各自唯一。mode 为 TEST（自定义测试）或 VERIFIED（已核实真实）。保存后一次性替换当前整套目录及其公共映射，未包含在新文件中的旧目录记录将移除。可随时再次导出、修改和导入。</p></details>
+  <details class="foundation-note"><summary>数据替换格式及说明</summary><p>导出 JSON 后，修改 organization、departments、people 三部分并保存 UTF-8 文件，再导入预览。组织及人员的飞书 ID、金蝶编码均需填写；部门内部编码必须唯一，人员 departmentCode 对应部门的 code，真实目录中待核实部门可暂时留空；工号、两端 ID 和编码各自唯一。mode 为 TEST（自定义测试）或 VERIFIED（已核实真实）。保存后一次性替换当前整套目录及其公共映射，未包含在新文件中的旧目录记录将移除。可随时再次导出、修改和导入。</p></details>
   <p id="foundation-result" class="result-message" role="status">等待操作</p>
 </section>
 <script defer src="/supply-c.js?v=20261223-inventory-catalog"></script>
@@ -98,9 +98,9 @@
   <p id="c-inventory-result" class="result-message" role="status"></p>
 </section>
 <section class="panel records" id="foundation-test-panel" hidden>
-  <div class="panel-head"><div><h2>自动映射测试结果</h2><p>使用基础数据中的自定义员工身份，自动匹配所属组织、人员及部门编码。</p></div><button class="secondary" id="foundation-test-run">重新测试</button></div>
-  <p class="note">测试使用已保存的自定义目录与公共映射表，仅验证编码转换，不创建或修改飞书、金蝶业务单据。</p>
-  <div class="table-scroll"><table class="foundation-table"><thead><tr><th>业务模块</th><th>测试员工 / 工号</th><th>所属部门</th><th>组织编码（飞书 → 金蝶）</th><th>员工编码（飞书 → 金蝶）</th><th>部门编码（飞书 → 金蝶）</th><th>结果</th></tr></thead><tbody id="foundation-test-results"></tbody></table></div>
+  <div class="panel-head"><div><h2>人员自动映射结果</h2><p>使用已保存的员工身份自动匹配组织、人员及部门编码。</p></div><button class="secondary" id="foundation-test-run">重新核对</button></div>
+  <p class="note">此处展示公共编码映射校验结果。部门待核实的记录将提示缺失。</p>
+  <div class="table-scroll"><table class="foundation-table"><thead><tr><th>业务模块</th><th>申请人 / 工号</th><th>所属部门</th><th>组织编码（飞书 → 金蝶）</th><th>员工编码（飞书 → 金蝶）</th><th>部门编码（飞书 → 金蝶）</th><th>结果</th></tr></thead><tbody id="foundation-test-results"></tbody></table></div>
   <p id="foundation-test-status" class="result-message" role="status">等待测试</p>
 </section>
 <section class="panel records" id="common-panel" hidden><div class="panel-head"><div><h2 id="common-title">审批记录</h2><p>查看已获取的真实审批，点击飞书审批编号可查看明细</p></div><button id="common-refresh" class="primary">读取审批</button></div><div class="table-scroll"><table><thead><tr><th>飞书审批编号</th><th>审批名称</th><th>来源</th><th>审批状态</th><th>同步状态</th><th>更新时间</th></tr></thead><tbody id="common-records"></tbody></table></div><p id="common-result" class="result-message" role="status"></p></section><dialog id="approval-dialog"><div class="dialog-header"><div><h2 id="dialog-title">审批明细</h2><p id="dialog-status"></p></div><button class="secondary" id="close-dialog" type="button">关闭</button></div><div id="dialog-fields"></div></dialog><footer><span>交付初版 · 测试环境</span><span>飞书通用版 · 金蝶 AI 星空</span></footer></main></body></html>

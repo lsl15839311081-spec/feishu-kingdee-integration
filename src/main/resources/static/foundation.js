@@ -164,7 +164,7 @@
         await importDirectory(event.target.files[0]);
         event.target.value = "";
     };
-    const businessLabels = {PROCUREMENT:"采购申请", EXPENSE:"费用报销", PAYMENT:"支付申请", ASSET:"固定资产"};
+    const businessLabels = {PROCUREMENT:"采购申请", EXPENSE:"费用报销", PAYMENT:"支付申请", ASSET:"固定资产", INVENTORY:"出入库", BUDGET:"预算管理"};
     const missingLabels = {ORGANIZATION:"组织", PERSON:"人员", DEPARTMENT:"部门"};
     let testModule = "FOUNDATION", testRequest = 0;
 
@@ -183,31 +183,30 @@
         try {
             const report = await responseBody(await fetch(api + "/tests", {cache:"no-store"}));
             if (request !== testRequest) return;
-            if (report.mode !== "TEST") {
-                status.textContent = "当前使用已核实真实数据，模拟映射测试已停用。";
-                return;
-            }
+
             const rows = report.results.filter(row => module === "FOUNDATION" || row.business === module);
             for (const result of rows) {
                 const row = body.insertRow();
                 const cells = [
                     businessLabels[result.business], result.employeeName + " / " + result.employeeNo,
-                    result.departmentName,
+                    result.departmentName || "待核实",
                     result.feishuOrganizationId + " → " + (result.codes.organizationCode || "未匹配"),
                     result.feishuUserId + " → " + (result.codes.applicantCode || "未匹配"),
-                    result.feishuDepartmentId + " → " + (result.codes.departmentCode || "未匹配")
+                    (result.feishuDepartmentId || "待核实") + " → " + (result.codes.departmentCode || "未匹配")
                 ];
                 for (const value of cells) row.insertCell().textContent = value;
                 const outcome = row.insertCell();
                 const badge = document.createElement("span");
-                badge.className = "badge " + (result.passed ? "success" : "error");
-                badge.textContent = result.passed ? "测试通过" : (result.missing.length
+                const personMatched = Boolean(result.codes.applicantCode && result.codes.organizationCode);
+                badge.className = "badge " + (result.passed ? "success" : personMatched ? "warning" : "error");
+                badge.textContent = result.passed ? "映射通过" : personMatched && result.missing.includes("DEPARTMENT") ? "人员已匹配，部门待核实" : (result.missing.length
                     ? "缺少" + result.missing.map(x => missingLabels[x] || x).join("、") : "编码不一致");
                 outcome.append(badge);
             }
             const passed = rows.filter(row => row.passed).length;
-            status.textContent = rows.length ? "测试目录版本 " + report.revision + " · " + passed + "/" + rows.length + " 项映射通过"
-                : "当前测试目录没有可测试的人员。";
+            const matched = rows.filter(row => row.codes.applicantCode && row.codes.organizationCode).length;
+            status.textContent = rows.length ? (report.mode === "TEST" ? "测试目录版本 " : "真实目录版本 ") + report.revision + " · " + matched + "/" + rows.length + " 项人员及组织匹配，" + passed + "/" + rows.length + " 项完整映射通过"
+                : "当前目录没有人员。";
         } catch (error) {
             if (request === testRequest) status.textContent = "映射测试失败：" + error.message;
         } finally {

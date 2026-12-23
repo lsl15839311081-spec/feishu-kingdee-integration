@@ -40,7 +40,8 @@ class FoundationMappingsTest {
         assertEquals(previous, mappings.current());
         var next = mappings.replace(new FoundationMappings.Snapshot(previous.revision(), directory));
         assertEquals(previous.revision() + 1, next.revision());
-        assertTrue(mappings.testReport().results().isEmpty());
+        assertEquals(6, mappings.testReport().results().size());
+        assertTrue(mappings.testReport().results().stream().allMatch(FoundationMappings.TestResult::passed));
         assertEquals(new FoundationMappings.ApprovalCodes("erp-org", "real-employee", "erp-dept"),
                 mappings.resolveApproval("", "real-user", "", ""));
         assertEquals("real-employee", mappings.resolveVerified(FoundationMappings.Type.PERSON, "real-user", "erp-org").orElseThrow());
@@ -49,5 +50,9 @@ class FoundationMappingsTest {
         assertThrows(ConcurrentModificationException.class, () -> mappings.replace(previous));
         assertEquals(next, mappings.current());
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM audit_log WHERE target_type='FOUNDATION_DIRECTORY'", Integer.class));
+        var partial = new FoundationMappings.Directory(FoundationMappings.Mode.VERIFIED, directory.organization(), List.of(),
+                List.of(new FoundationMappings.Person("Test name", "E1", "", "real-user", "real-employee")));
+        mappings.replace(new FoundationMappings.Snapshot(next.revision(), partial));
+        assertEquals(List.of("DEPARTMENT"), mappings.resolveApproval("real-user","","","").missing());
     }
 }
