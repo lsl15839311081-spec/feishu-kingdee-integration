@@ -1,0 +1,44 @@
+{
+  "templates": {
+    "CONFIRMED_FEISHU_TEMPLATE_CODE": {
+      "verified": false,
+      "approvalCode": "CONFIRMED_FEISHU_TEMPLATE_CODE",
+      "direction": "OUT",
+      "fields": {
+        "organization": "",
+        "warehouse": "",
+        "lines": "",
+        "material": "",
+        "unit": "",
+        "quantity": ""
+      },
+      "stockEffectiveStatuses": [],
+      "erp": {
+        "verified": false,
+        "sourceReferenceUnique": false,
+        "formId": "im_otheroutbill",
+        "lookupPath": "",
+        "savePath": "/v2/im/im_otheroutbill/batchAdd",
+        "lookupTemplate": {},
+        "saveTemplate": {},
+        "lineTemplate": {},
+        "response": {
+          "rows": "",
+          "complete": "",
+          "id": "",
+          "no": "",
+          "status": "",
+          "approvalId": "",
+          "organization": "",
+          "warehouse": "",
+          "direction": "",
+          "lines": "",
+          "material": "",
+          "unit": "",
+          "quantity": "",
+          "lineWarehouse": ""
+        }
+      }
+    }
+  }
+}

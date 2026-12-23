@@ -74,7 +74,12 @@ class RealBusinessDispatch {
                         withMappingStatus(Map.of("business",business.name(),"action",action.name(),"lineCount",doc.lines().size()), approval, ""));
             }
             case PROCUREMENT -> new Outcome("DELEGATED", "采购由原版采购任务处理", Map.of());
-            case INVENTORY -> new Outcome("AWAITING_ERP", "待真实出入库模板及金蝶单据契约", Map.of());
+            case INVENTORY -> {
+                var tasks=db.queryForList("SELECT id,status,last_error FROM sync_task WHERE task_key=?","REAL_INVENTORY:"+id);
+                if (tasks.isEmpty()) yield new Outcome("AWAITING_ERP", "待确认真实出入库模板及金蝶契约，并启用 C 出入库任务",Map.of());
+                var task=tasks.getFirst();
+                yield new Outcome(Objects.toString(task.get("status"),"AWAITING_ERP"),"详情见 C 模块出入库任务",task);
+            }
             case BUDGET -> new Outcome("AWAITING_ERP", "待真实预算数据及查询接口", Map.of());
         };
     }

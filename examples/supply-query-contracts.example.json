@@ -1,0 +1,24 @@
+{
+  "price": {
+    "verified": false,
+    "taxBasis": "TAX_EXCLUSIVE",
+    "contract": {
+      "path": "",
+      "requestFields": {
+        "organization": "",
+        "material": "",
+        "unit": "",
+        "currency": "",
+        "effectiveDate": ""
+      },
+      "valuePointer": "",
+      "responseFields": {
+        "organization": "",
+        "material": "",
+        "unit": "",
+        "currency": "",
+        "effectiveDate": ""
+      }
+    }
+  }
+}

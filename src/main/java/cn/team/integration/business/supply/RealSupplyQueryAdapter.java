@@ -8,13 +8,19 @@ import java.util.*;
 /** Review draft: not registered as a Spring bean and not connected to any route or scheduled job. */
 public final class RealSupplyQueryAdapter {
     /** Field names and value pointer must come from an actually verified API contract. */
-    public record Contract(String path, Map<String,String> requestFields, String valuePointer) {
+    public record Contract(String path, Map<String,String> requestFields, String valuePointer, Map<String,String> responseFields) {
+        public Contract(String path,Map<String,String> requestFields,String valuePointer) {
+            this(path,requestFields,valuePointer,Map.of());
+        }
         public Contract {
             if (path == null || !path.matches("/v2/[A-Za-z0-9_/-]+"))
                 throw new IllegalArgumentException("Confirmed API path required");
             if (valuePointer == null || !valuePointer.startsWith("/") || valuePointer.contains("~"))
                 throw new IllegalArgumentException("Confirmed scalar JSON pointer required");
             requestFields = Map.copyOf(requestFields);
+            responseFields = responseFields==null?Map.of():Map.copyOf(responseFields);
+            if (responseFields.values().stream().anyMatch(v->!v.startsWith("/") || v.equals("/")))
+                throw new IllegalArgumentException("Confirmed response context pointers required");
             if (requestFields.values().stream().anyMatch(v -> v == null || v.isBlank()) ||
                     new HashSet<>(requestFields.values()).size() != requestFields.size())
                 throw new IllegalArgumentException("Distinct confirmed request field names required");
@@ -31,14 +37,18 @@ public final class RealSupplyQueryAdapter {
         java.time.LocalDate.parse(query.effectiveDate());
         var values = values("organization", query.organization(), "material", query.material(),
                 "unit", query.unit(), "currency", query.currency(), "effectiveDate", query.effectiveDate());
-        BigDecimal price = scalar(api.queryKingdee(contract.path(), request(contract, values)), contract.valuePointer());
+        JsonNode response=api.queryKingdee(contract.path(), request(contract, values));
+        verifyContext(contract,response,values);
+        BigDecimal price = scalar(response, contract.valuePointer());
         if (price.signum() < 0) throw new IllegalStateException("API returned a negative price");
         return new Price(price, query, "KINGDEE_API");
     }
     public Stock available(Contract contract, StockQuery query) throws Exception {
         var values = values("organization", query.organization(), "warehouse", query.warehouse(),
                 "material", query.material(), "unit", query.unit());
-        BigDecimal available = scalar(api.queryKingdee(contract.path(), request(contract, values)), contract.valuePointer());
+        JsonNode response=api.queryKingdee(contract.path(), request(contract, values));
+        verifyContext(contract,response,values);
+        BigDecimal available = scalar(response, contract.valuePointer());
         // Preserve actual negative ERP balances rather than replacing them with zero.
         return new Stock(available, query, "AVAILABLE_QUANTITY", "KINGDEE_API");
     }
@@ -63,5 +73,14 @@ public final class RealSupplyQueryAdapter {
         if (!value.isNumber() && !value.isTextual()) throw new IllegalStateException("API numeric value missing or ambiguous");
         try { return new BigDecimal(value.asText()); }
         catch (NumberFormatException error) { throw new IllegalStateException("API numeric value invalid", error); }
+    }
+    private static void verifyContext(Contract contract,JsonNode response,Map<String,String> values) {
+        if (response==null) throw new IllegalStateException("Empty API response");
+        if (!contract.responseFields().isEmpty()) {
+            if (!contract.responseFields().keySet().equals(values.keySet())) throw new IllegalArgumentException("API response context binding incomplete");
+            for (var binding:contract.responseFields().entrySet())
+                if (!values.get(binding.getKey()).equals(response.at(binding.getValue()).asText()))
+                    throw new IllegalStateException("ERP response context mismatch: "+binding.getKey());
+        }
     }
 }
