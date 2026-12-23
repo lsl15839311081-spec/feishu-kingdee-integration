@@ -146,4 +146,21 @@ class PurchaseApprovalAutoCreateTest {
         assertEquals("PENDING",db.queryForObject("SELECT status FROM sync_task WHERE task_key=?",
                 String.class,PurchaseStockOutbound.TASK_KEY_PREFIX+id));
     }
+
+    @Test void nonWarehousePurchaseCreatesOnlyPurchaseApplication() throws Exception {
+        db.update("""
+            INSERT INTO integration_material_catalog(organization_code,material_code,material_name,unit_code,active)
+            VALUES('ORG','Item-00000001','物料1','pcs',TRUE)
+            """);
+        source("Item-00000001","否");
+        readback();
+
+        poll.process("token",id,json.readTree("{\"instances\":{}}"));
+
+        assertEquals("VERIFIED",db.queryForObject("SELECT status FROM sync_task WHERE task_key=?",
+                String.class,"REAL_PURCHASE:"+id));
+        assertEquals(0,db.queryForObject("""
+                SELECT COUNT(*) FROM sync_task WHERE task_type='REAL_PURCHASE_OUTBOUND' AND instance_id=?
+                """,Integer.class,id));
+    }
 }
