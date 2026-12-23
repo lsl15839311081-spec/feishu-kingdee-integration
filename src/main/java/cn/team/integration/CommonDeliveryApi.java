@@ -29,6 +29,10 @@ class CommonDeliveryApi {
     }
     @GetMapping("/materials") List<Map<String,Object>> materials(){return master.materials();}
     @PostMapping("/materials/refresh") Map<String,Object> syncMaterials() throws Exception{return master.syncMaterials();}
+    @GetMapping("/approval-identities")
+    Map<String,FoundationMappings.ApprovalIdentity> approvalIdentities() throws Exception {
+        return foundation.approvalIdentities();
+    }
     @GetMapping("/approvals") List<Map<String,Object>> approvals(){return capture.records();}
     @GetMapping("/approvals/{instanceId}") Map<String,Object> detail(@PathVariable String instanceId) throws Exception{return capture.detail(instanceId);}
     @GetMapping("/approvals/{instanceId}/foundation")

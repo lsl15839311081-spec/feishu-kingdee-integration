@@ -76,6 +76,44 @@ public class FoundationMappings implements ApplicationRunner {
             """, String.class, type.name(), feishuId, organizationCode).stream().findFirst();
     }
 
+    public record ApprovalIdentity(String applicantName, String departmentName, String serialNo) {}
+
+    /** Resolve the display identity of stored approvals against the active verified directory. */
+    @Transactional(readOnly = true)
+    public Map<String,ApprovalIdentity> approvalIdentities() throws Exception {
+        Directory directory = current().data();
+        Map<String,Person> people = new HashMap<>();
+        Map<String,Department> departments = new HashMap<>();
+        if (directory.mode() == Mode.VERIFIED) {
+            directory.people().forEach(person -> people.put(person.feishuId(), person));
+            directory.departments().forEach(department -> departments.put(department.code(), department));
+        }
+        Map<String,ApprovalIdentity> results = new LinkedHashMap<>();
+        for (var record : db.queryForList("SELECT instance_id,applicant_id,raw_payload FROM approval_record")) {
+            String applicant = Objects.toString(record.get("applicant_id"), "");
+            String serial = "";
+            String explicitDepartment = "";
+            Person person = people.get(applicant);
+            try {
+                var raw = json.readTree(Objects.toString(record.get("raw_payload"), "{}"));
+                serial = raw.path("serial_number").asText("");
+                explicitDepartment = raw.path("department_id").asText("");
+                if (person == null) person = people.get(raw.path("user_id").asText(""));
+                if (person == null) person = people.get(raw.path("open_id").asText(""));
+            } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
+                // Older rows may lack a readable raw payload. Only an exact stored applicant ID is used.
+            }
+            Department department = person == null ? null : departments.get(person.departmentCode());
+            if (!explicitDepartment.isBlank()) {
+                String sourceDepartment = explicitDepartment;
+                department = departments.values().stream().filter(d -> d.feishuId().equals(sourceDepartment)).findFirst().orElse(null);
+            }
+            results.put(Objects.toString(record.get("instance_id")),
+                    new ApprovalIdentity(person == null ? (applicant.isBlank() ? "待核实" : "待核实 (" + applicant + ")") : person.name(),
+                            department == null ? "待核实" : department.name(), serial));
+        }
+        return results;
+    }
     /** Resolved codes are suitable for a verified target contract, never inferred from names. */
     public record ApprovalCodes(String organizationCode, String applicantCode, String departmentCode) {
         public Map<String,Object> fields() {

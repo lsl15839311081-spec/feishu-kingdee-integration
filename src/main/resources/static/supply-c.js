@@ -40,7 +40,9 @@
       for (const record of records) {
         const r = Object.fromEntries(Object.entries(record).map(([k,v]) => [k.toLowerCase(),v]));
         const row = document.createElement("tr");
-        cell(row,r.instance_id); cell(row,stageName[r.status] || r.status); cell(row,r.retry_count); cell(row,r.last_error);
+        const number=cell(row,r.instance_id?"读取中…":"—");
+        approvalIdentity(r.instance_id).then(identity=>{number.textContent=identity.serialNo||"未取得编号";});
+        appendApprovalIdentity(row,r.instance_id); cell(row,stageName[r.status] || r.status); cell(row,r.retry_count); cell(row,r.last_error);
         const actions = cell(row, "");
         const detail = document.createElement("button"); detail.type = "button"; detail.textContent = "查看详情";
         detail.onclick = () => {
@@ -63,7 +65,7 @@
         }
         target.append(row);
       }
-      if (!records.length) { const row=document.createElement("tr");cell(row,"暂无飞书触发的出入库任务").colSpan=5;target.append(row); }
+      if (!records.length) { const row=document.createElement("tr");cell(row,"暂无飞书触发的出入库任务").colSpan=7;target.append(row); }
     } catch (error) { byId("c-inventory-result").textContent=error.message; }
   }
   async function loadCatalog() {
@@ -80,7 +82,9 @@
         cell(row, r.organization || "—");
         cell(row, r.warehouse || "—");
         cell(row, r.lineSummary || "列表未返回明细");
-        cell(row, r.instanceId ? "飞书审批 " + r.instanceId : "金蝶手工");
+        const number=cell(row,r.instanceId?"读取中…":"未关联");
+        if(r.instanceId) approvalIdentity(r.instanceId).then(identity=>{number.textContent=identity.serialNo||"未取得编号";});
+        appendApprovalIdentity(row,r.instanceId);
         cell(row, r.syncedAt || "—");
         row.onclick = () => { byId("c-inventory-catalog-detail").textContent = JSON.stringify(r, null, 2); };
         target.append(row);
@@ -88,7 +92,7 @@
       if (!records.length) {
         const row = document.createElement("tr");
         const empty = cell(row, "暂无金蝶出入库单据，可点击“同步金蝶出入库单据”");
-        empty.colSpan = 9;
+        empty.colSpan = 11;
         target.append(row);
       }
       result.textContent = "金蝶出入库单据 " + records.length + " 张；包含手工新增与飞书触发单据";
