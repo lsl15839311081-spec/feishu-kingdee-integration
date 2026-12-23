@@ -67,7 +67,33 @@ function renderPurchaseApprovals(){
  const rows=purchaseApprovals.filter(x=>!search||String(x.serial_no||"").includes(search));el("approval-records").replaceChildren();
   const labels={VERIFIED:"已建单",WAITING_APPROVAL:"等待审批",NEEDS_MAPPING:"待配置映射",FAILED:"失败"};
   for(const x of rows){const row=document.createElement("tr");const first=td(row,"");const detail=document.createElement("button");detail.className="record-link";detail.textContent=x.serial_no||"未取得编号";detail.onclick=()=>openApproval({...x,approval_code:"D5E955E3-2E7A-4202-8963-C352F45AE7F5"});first.append(detail);td(row,approvalState(x.approval_status));
-   td(row,x.document_no?"已关联":labels[x.status]||x.status);td(row,x.document_no);td(row,x.last_error);const action=td(row,"");if(!x.document_no&&(x.status==="NEEDS_MAPPING"||x.status==="FAILED")){const b=document.createElement("button");b.className="record-link";b.textContent="配置测试映射";b.onclick=()=>configureMapping(x.instance_id,x.serial_no);action.append(b);}el("approval-records").append(row);}
+   td(row,x.document_no?"已关联":labels[x.status]||x.status);
+   const docCell=td(row,x.document_no);
+   if(x.outbound_no){docCell.append(document.createElement("br"),document.createTextNode("领料出库 "+x.outbound_no));}
+   td(row,[x.last_error,x.outbound_error].filter(Boolean).join("；"));
+   const action=td(row,"");
+   if(!x.document_no&&(x.status==="NEEDS_MAPPING"||x.status==="FAILED")){
+    const b=document.createElement("button");b.className="record-link";b.textContent="配置测试映射";
+    b.onclick=()=>configureMapping(x.instance_id,x.serial_no);action.append(b);
+   }
+   if(x.document_no&&x.involves_warehouse&&!x.outbound_no&&x.outbound_status!=="PENDING"&&x.outbound_status!=="RUNNING"){
+    const b=document.createElement("button");b.className="record-link";
+    b.textContent=(x.outbound_status==="FAILED"||x.outbound_status==="NEEDS_MAPPING")?"重试领料出库":"生成领料出库单";
+    b.onclick=async()=>{
+     b.disabled=true;el("approval-result").textContent="正在生成并审核领料出库单…";
+     try{
+      const response=await fetch("/api/delivery/catalog/approvals/"+encodeURIComponent(x.instance_id)+"/outbound",{method:"POST"});
+      const result=await response.json();
+      el("approval-result").textContent=result.success
+        ? "领料出库单已生成并审核："+((result.document&&result.document.billno)||"")
+        : "领料出库未完成："+(result.error||result.stage||"请查看任务记录");
+      await loadApprovals();await load();await loadCatalog();
+     }catch{el("approval-result").textContent="领料出库请求失败";}
+     finally{b.disabled=false;}
+    };
+    action.append(b);
+   }
+   el("approval-records").append(row);}
   if(!rows.length){const row=document.createElement("tr");td(row,"没有符合条件的审批").colSpan=6;el("approval-records").append(row);}
 }
 el("approval-search").oninput=renderPurchaseApprovals;

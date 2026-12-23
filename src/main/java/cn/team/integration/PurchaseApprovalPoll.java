@@ -127,6 +127,13 @@ class PurchaseApprovalPoll {
                 INSERT INTO document_relation(instance_id,kingdee_organization_code,kingdee_form_id,document_no,kingdee_document_id,document_status)
                 VALUES(?,?,'pm_purapplybill',?,?,?) ON DUPLICATE KEY UPDATE document_status=VALUES(document_status),updated_at=CURRENT_TIMESTAMP
                 """,id,org,no,found.path("id").asText(),found.path("billstatus").asText());
+            if(PurchaseStockOutbound.involvesWarehouse(source)) {
+                db.update("""
+                    INSERT INTO sync_task(task_key,instance_id,task_type,source_system,target_system,status,retry_count)
+                    VALUES(?,?,'REAL_PURCHASE_OUTBOUND','FEISHU','KINGDEE','PENDING',0)
+                    ON DUPLICATE KEY UPDATE task_key=VALUES(task_key)
+                    """,PurchaseStockOutbound.TASK_KEY_PREFIX+id,id);
+            }
             finish(task,attempt,"VERIFIED",null,payload);
         } catch(IllegalArgumentException ex) {
             finish(task,attempt,"NEEDS_MAPPING",ex.getMessage(),null);
@@ -276,11 +283,28 @@ class PurchaseApprovalPoll {
         return Map.of("saved",true);
     }
     List<Map<String,Object>> approvals() {
-        return db.queryForList("""
-            SELECT a.instance_id,JSON_UNQUOTE(JSON_EXTRACT(a.raw_payload,'$.serial_number')) serial_no,a.approval_status,a.updated_at,t.status,t.last_error,
-               (SELECT MIN(r.document_no) FROM document_relation r WHERE r.instance_id=a.instance_id AND r.kingdee_form_id='pm_purapplybill') document_no
+        List<Map<String,Object>> rows=db.queryForList("""
+            SELECT a.instance_id,a.approval_status,a.updated_at,t.status,t.last_error,
+               (SELECT MIN(r.document_no) FROM document_relation r WHERE r.instance_id=a.instance_id AND r.kingdee_form_id='pm_purapplybill') document_no,
+               (SELECT MIN(r.document_no) FROM document_relation r WHERE r.instance_id=a.instance_id AND r.kingdee_form_id='im_otheroutbill') outbound_no,
+               (SELECT o.status FROM sync_task o WHERE o.task_key=CONCAT('REAL_PURCHASE_OUTBOUND:',a.instance_id)) outbound_status,
+               (SELECT o.last_error FROM sync_task o WHERE o.task_key=CONCAT('REAL_PURCHASE_OUTBOUND:',a.instance_id)) outbound_error,
+               a.raw_payload raw_payload
             FROM approval_record a LEFT JOIN sync_task t ON t.task_key=CONCAT('REAL_PURCHASE:',a.instance_id)
-            WHERE a.approval_code=? AND a.business_type='PROCUREMENT' ORDER BY serial_no DESC,a.created_at DESC
+            WHERE a.approval_code=? AND a.business_type='PROCUREMENT' ORDER BY a.created_at DESC
             """,template);
+        for(Map<String,Object> row:rows) {
+            String raw=Objects.toString(row.remove("raw_payload"),"");
+            try {
+                JsonNode payload=json.readTree(raw);
+                row.put("serial_no",payload.path("serial_number").asText(""));
+                row.put("involves_warehouse",PurchaseStockOutbound.involvesWarehouse(adapter.normalize(payload,null)));
+            } catch(Exception invalid) {
+                row.put("serial_no","");
+                row.put("involves_warehouse",false); // keep the row visible even if legacy form data is invalid
+            }
+        }
+        rows.sort(Comparator.comparing((Map<String,Object> row)->Objects.toString(row.get("serial_no"),"")).reversed());
+        return rows;
     }
 }
