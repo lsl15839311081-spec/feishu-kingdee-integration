@@ -73,7 +73,7 @@
   <details class="foundation-note"><summary>数据替换格式及说明</summary><p>导出 JSON 后，修改 organization、departments、people 三部分并保存 UTF-8 文件，再导入预览。组织及人员的飞书 ID、金蝶编码均需填写；部门内部编码必须唯一，人员 departmentCode 对应部门的 code；工号、两端 ID 和编码各自唯一。mode 为 TEST（自定义测试）或 VERIFIED（已核实真实）。保存后一次性替换当前整套目录及其公共映射，未包含在新文件中的旧目录记录将移除。可随时再次导出、修改和导入。</p></details>
   <p id="foundation-result" class="result-message" role="status">等待操作</p>
 </section>
-<script defer src="/supply-c.js?v=20261222-c-completion"></script>
+<script defer src="/supply-c.js?v=20261223-inventory-catalog"></script>
 <section class="panel records" data-view="INVENTORY" hidden>
   <div class="panel-head"><div><h2>可用库存查询</h2><p>按组织、仓库、物料和单位查询金蝶可用量，显示查询时间。</p></div></div>
   <form id="c-stock-form" class="catalog-toolbar">
@@ -86,7 +86,13 @@
   <p id="c-stock-result" class="result-message" role="status">尚未查询</p>
 </section>
 <section class="panel records" data-view="INVENTORY" hidden>
-  <div class="panel-head"><div><h2>其他出库 / 其他入库记录</h2><p>查看建单、等待库存生效及库存回查结果。</p></div><button id="c-inventory-refresh" class="secondary" type="button">刷新出入库记录</button></div>
+  <div class="panel-head"><div><h2>金蝶出入库单据目录</h2><p>定时同步金蝶测试账套的其他入库 / 其他出库单；金蝶手工新增的单据也会显示。</p></div><button id="c-inventory-catalog-refresh" class="primary" type="button">同步金蝶出入库单据</button></div>
+  <div class="table-scroll"><table><thead><tr><th>金蝶单号</th><th>方向</th><th>状态</th><th>日期</th><th>组织</th><th>仓库</th><th>物料 / 数量</th><th>来源</th><th>最近同步</th></tr></thead><tbody id="c-inventory-catalog-records"></tbody></table></div>
+  <pre id="c-inventory-catalog-detail" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+  <p id="c-inventory-catalog-result" class="result-message" role="status">正在读取金蝶出入库单据…</p>
+</section>
+<section class="panel records" data-view="INVENTORY" hidden>
+  <div class="panel-head"><div><h2>飞书触发的出入库任务</h2><p>查看由飞书审批触发的建单、等待库存生效及库存回查结果。</p></div><button id="c-inventory-refresh" class="secondary" type="button">刷新出入库任务</button></div>
   <div class="table-scroll"><table><thead><tr><th>来源审批</th><th>处理阶段</th><th>处理次数</th><th>异常</th><th>操作</th></tr></thead><tbody id="c-inventory-records"></tbody></table></div>
   <pre id="c-inventory-detail" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
   <p id="c-inventory-result" class="result-message" role="status"></p>
