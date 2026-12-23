@@ -4,9 +4,16 @@ let selected=null;
 function td(row,text){const c=document.createElement("td");c.textContent=text??"—";row.append(c);return c;}
 function renderMapping(record){
   selected=record;el("verify").disabled=false;el("verify-result").textContent="已登记测试结果，可重新查询两端";
-  const m=JSON.parse(record.mapping), table=document.createElement("table");table.className="mapping-table";
+  let mapping;
+  try { mapping = JSON.parse(record.mapping); } catch { mapping = null; }
+  if (!mapping || typeof mapping !== "object" || Array.isArray(mapping)) {
+    el("mapping").className="empty";
+    el("mapping").textContent="该记录没有可显示的字段映射，可重新查询两端单据。";
+    return;
+  }
+  const table=document.createElement("table");table.className="mapping-table";
   const body=document.createElement("tbody");
-  for(const [label,value] of Object.entries(m)){const row=document.createElement("tr");td(row,label);td(row,String(value));body.append(row);}
+  for(const [label,value] of Object.entries(mapping)){const row=document.createElement("tr");td(row,label);td(row,String(value));body.append(row);}
   table.append(body);el("mapping").className="";el("mapping").replaceChildren(table);
 }
 async function load(){
