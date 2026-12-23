@@ -22,7 +22,8 @@ import org.springframework.web.bind.annotation.*;
 @ConditionalOnProperty(name="integration.real-test.enabled",havingValue="true")
 class PurchaseStockOutbound {
     static final String TASK_KEY_PREFIX="REAL_PURCHASE_OUTBOUND:";
-    static final String ADD_PATH="/v2/im/im_otheroutbill/batchAdd";
+    // Published copy of the standard batchAdd API with forcedSubmit=submit (test tenant).
+    static final String ADD_PATH="/v2/bo13/im/im_otheroutbill/batchAddAuto";
     static final String AUDIT_PATH="/v2/im/im_otheroutbill/billbatchAudit";
     static final String QUERY_PATH="/v2/im/im_otheroutbill/query";
     static final String FORM_ID="im_otheroutbill";
