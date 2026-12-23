@@ -89,12 +89,17 @@ class RealFinancePreview implements ApplicationRunner {
 
     enum PushState {
         PENDING, KINGDEE_TEST_ACCOUNT_REQUIRED, MAPPING_PENDING, INVALID_FIELDS, MATCHED, NO_DOCUMENT, AMOUNT_MISMATCH,
-        PUSHED_ALREADY, PUSHED_CREATED, INVOICE_DUPLICATE, INVOICE_UNREADABLE, PUSH_FAILED, BUDGET_INSUFFICIENT
+        PUSHED_ALREADY, PUSHED_CREATED, INVOICE_DUPLICATE, INVOICE_UNREADABLE, INVOICE_SKIPPED,
+        PUSH_FAILED, BUDGET_INSUFFICIENT
     }
 
-    record PushResult(PushState state, String documentNo, String errorType) {
+    record PushResult(PushState state, String documentNo, String errorType, PushState invoiceStatus) {
         PushResult(PushState state) {
             this(state, null, null);
+        }
+
+        PushResult(PushState state, String documentNo, String errorType) {
+            this(state, documentNo, errorType, null);
         }
 
         Map<String, String> response() {
@@ -102,6 +107,7 @@ class RealFinancePreview implements ApplicationRunner {
             values.put("state", state.name());
             if (documentNo != null) values.put("documentNo", documentNo);
             if (errorType != null) values.put("errorType", errorType);
+            if (invoiceStatus != null) values.put("invoiceStatus", invoiceStatus.name());
             return values;
         }
     }
@@ -127,14 +133,16 @@ class RealFinancePreview implements ApplicationRunner {
             }
             if (!push) return new PushResult(PushState.NO_DOCUMENT);
             if (!rule.path("kingdeeDraft").isObject()) return new PushResult(PushState.PENDING);
-            var blocked = invoiceCheck.verify();
-            if (blocked != null) return blocked;
+            var invoice = invoiceCheck.verify();
+            boolean skipped = invoice != null && invoice.state() == PushState.INVOICE_SKIPPED;
+            if (invoice != null && !skipped) return invoice;
             document = resolveExpenseItems(document, readback.path("expenseItems").path("sourceNameToCode"));
             var result = saveTestDraft(document, rule);
             if (result.outcome() == RealFinanceKingdeeDocuments.Outcome.UNCONFIRMED) {
                 return new PushResult(PushState.PUSH_FAILED, null, result.errorType());
             }
-            return new PushResult(PushState.PUSHED_CREATED, result.document().number(), null);
+            return new PushResult(PushState.PUSHED_CREATED, result.document().number(), null,
+                    skipped ? PushState.INVOICE_SKIPPED : null);
         } catch (RealFinanceKingdeeDocuments.AmountMismatch mismatch) {
             return new PushResult(PushState.AMOUNT_MISMATCH);
         } catch (Exception failure) {
@@ -179,6 +187,11 @@ class RealFinancePreview implements ApplicationRunner {
             if (!links.isEmpty()) return List.copyOf(recognizeInvoices(links, executable));
         }
         return FinanceApprovalAttachments.textNumbers(form(approval), rule.path("invoiceNumberControlIds"));
+    }
+
+    boolean hasInvoiceAttachments(JsonNode approval, JsonNode rule) throws Exception {
+        return rule.has("invoiceAttachmentControlIds") && FinanceApprovalAttachments.hasValues(
+                form(approval), stringSet(rule.path("invoiceAttachmentControlIds")));
     }
 
     private List<java.net.URI> invoiceLinks(JsonNode approval, JsonNode rule) throws Exception {

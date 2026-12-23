@@ -130,7 +130,7 @@ const financeCheckLabels = {
  INVOICE_UNREADABLE: "发票号无法识别，未推送",
  AMOUNT_MISMATCH: "金额与金蝶单据不一致",
  PUSH_FAILED: "推送失败，待重试",
- NO_DOCUMENT: "未推送（自动推送开关未开启）",
+ NO_DOCUMENT: "未推送",
  BUDGET_INSUFFICIENT: "预算不足，未推送",
  ERROR: "暂时无法核对"
 };
@@ -166,13 +166,14 @@ function renderCommonApprovals() {
   if (finance && (approved || x.finance_state)) {
    const local = financeChecks.get(x.instance_id);
    const status = local?.pending || !x.finance_state ? local :
-    {state:x.finance_state, documentNo:x.finance_document_no};
+    {state:x.finance_state, documentNo:x.finance_document_no, invoiceStatus:x.finance_invoice_status};
    const label = document.createElement("span");
    const documentNo = status?.documentNo;
    label.textContent = status?.pending ? "正在处理…" : financeCheckLabels[status?.state] || "未处理";
    if (activeModule === "PAYMENT" && status?.state === "NO_DOCUMENT") label.textContent = "金蝶未查到对应单据";
    if (documentNo && status.state === "PUSHED_CREATED") label.textContent += " · 单号 " + documentNo;
    if (documentNo && status.state === "PUSHED_ALREADY") label.textContent += " " + documentNo;
+   if (status?.invoiceStatus === "INVOICE_SKIPPED") label.textContent += " · 无发票号，已跳过查重";
    sync.replaceChildren(label);
    if (approved) {
     const check = document.createElement("button");

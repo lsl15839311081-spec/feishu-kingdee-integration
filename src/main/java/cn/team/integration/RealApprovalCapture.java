@@ -29,7 +29,7 @@ class RealApprovalCapture {
     private static final long PUSH_RESULT_TTL = TimeUnit.SECONDS.toNanos(60);
     private final Map<String, RecentPush> recentPushes = new HashMap<>();
 
-    private record RecentPush(PushResult result, long completedAt, boolean autoSave) {}
+    private record RecentPush(PushResult result, long completedAt) {}
     @Value("${integration.real-test.finance-auto-save-draft:false}")
     private boolean autoSaveExpenseDraft;
     @Value("${integration.real-test.finance-ocr-executable:}")
@@ -130,7 +130,7 @@ class RealApprovalCapture {
         } catch (Exception ex) {
             result = failed(ex);
         }
-        if (result != null) remember(id, result);
+        if (result != null && result.state() != PushState.INVOICE_SKIPPED) remember(id, result);
         else db.update("""
                 DELETE FROM finance_push_status WHERE instance_id=?
                 AND push_state IN ('INVOICE_DUPLICATE','INVOICE_UNREADABLE')
@@ -150,14 +150,14 @@ class RealApprovalCapture {
         long now = System.nanoTime();
         recentPushes.values().removeIf(entry -> now - entry.completedAt() >= PUSH_RESULT_TTL);
         var previous = recentPushes.get(instanceId);
-        if (previous != null && previous.autoSave() == autoSaveExpenseDraft) return previous.result();
+        if (previous != null) return previous.result();
 
         var approval = api.readApproval(instanceId);
         if (!instanceId.equals(approval.path("instance_code").asText())) {
             return new PushResult(PushState.INVALID_FIELDS);
         }
-        var result = pushExpense(approval, false);
-        recentPushes.put(instanceId, new RecentPush(result, System.nanoTime(), autoSaveExpenseDraft));
+        var result = pushExpense(approval, true);
+        recentPushes.put(instanceId, new RecentPush(result, System.nanoTime()));
         return result;
     }
 
@@ -200,24 +200,27 @@ class RealApprovalCapture {
         List<String> numbers;
         try {
             numbers = preview.invoiceNumbers(approval, rule, financeOcrExecutable);
+            if (numbers.isEmpty()) {
+                return new PushResult(preview.hasInvoiceAttachments(approval, rule)
+                        ? PushState.INVOICE_UNREADABLE : PushState.INVOICE_SKIPPED);
+            }
         } catch (RealFinanceKingdeeQueries.DuplicateInvoice duplicate) {
             return new PushResult(PushState.INVOICE_DUPLICATE);
         } catch (IllegalArgumentException | java.io.IOException unreadable) {
             return new PushResult(PushState.INVOICE_UNREADABLE);
         }
-        if (numbers.isEmpty()) return new PushResult(PushState.INVOICE_UNREADABLE);
         String id = approval.path("instance_code").asText();
         String code = approval.path("approval_code").asText();
         var history = rule.path("kingdeeReadback").path("invoiceHistory");
         try {
+            for (String number : numbers) {
+                if (!db.queryForList("SELECT invoice_number FROM invoice_registry WHERE invoice_number=? AND instance_id<>?",
+                        String.class, number, id).isEmpty()) {
+                    return new PushResult(PushState.INVOICE_DUPLICATE);
+                }
+            }
             if (history.isObject()) {
                 var queries = new RealFinanceKingdeeQueries(api, json);
-                for (String number : numbers) {
-                    if (!db.queryForList("SELECT invoice_number FROM invoice_registry WHERE invoice_number=? AND instance_id<>?",
-                            String.class, number, id).isEmpty()) {
-                        return new PushResult(PushState.INVOICE_DUPLICATE);
-                    }
-                }
                 for (String number : numbers) queries.checkInvoiceHistory(history, source, number);
             }
             registerInvoices(id, code, numbers);
@@ -251,13 +254,17 @@ class RealApprovalCapture {
     private void remember(String id, PushResult result) {
         String state = result.state().name();
         String document = result.documentNo();
+        // Reuse the optional diagnostic column for the invoice notice on successful pushes.
+        String diagnostic = result.invoiceStatus() == null ? result.errorType() : result.invoiceStatus().name();
         db.update("""
                 INSERT INTO finance_push_status(instance_id,push_state,document_no,error_type) VALUES(?,?,?,?)
                 ON DUPLICATE KEY UPDATE
                 push_state=CASE WHEN push_state='PUSHED_CREATED' AND ?='PUSHED_ALREADY'
                     AND document_no=? THEN push_state ELSE ? END,
-                document_no=VALUES(document_no),error_type=VALUES(error_type)
-                """, id, state, document, result.errorType(), state, document, state);
+                error_type=CASE WHEN ?='PUSHED_ALREADY' AND document_no=? AND error_type='INVOICE_SKIPPED'
+                    THEN error_type ELSE ? END,
+                document_no=VALUES(document_no)
+                """, id, state, document, diagnostic, state, document, state, state, document, diagnostic);
     }
 
     private void finish(long task,int attempt,String state,String error) {
@@ -303,7 +310,8 @@ class RealApprovalCapture {
     List<Map<String,Object>> records() {
         return db.queryForList("""
             SELECT a.instance_id,a.approval_code,a.business_type,a.approval_status,a.updated_at,
-                   f.push_state AS finance_state,f.document_no AS finance_document_no
+                   f.push_state AS finance_state,f.document_no AS finance_document_no,
+                   CASE WHEN f.error_type='INVOICE_SKIPPED' THEN f.error_type END AS finance_invoice_status
             FROM approval_record a LEFT JOIN finance_push_status f ON f.instance_id=a.instance_id
             WHERE a.approval_code IS NOT NULL AND a.approval_code<>?
             ORDER BY a.updated_at DESC LIMIT 500

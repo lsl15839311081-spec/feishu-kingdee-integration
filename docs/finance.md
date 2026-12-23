@@ -168,9 +168,9 @@
 ```
 
 
-配置 `invoiceAttachmentControlIds` 和允许的附件域名以启用 OCR，或通过 `invoiceNumberControlIds` 配置发票号码文本控件。采集时将票号写入本地登记表，跨审批复用同一票号会阻止暂存。配置 `kingdeeReadback.invoiceHistory` 后也检查金蝶历史。该检查发生在飞书审批采集阶段，飞书填单界面的提交拦截还需要接入提交前校验。
+配置 `invoiceAttachmentControlIds` 和允许的附件域名以启用 OCR，或通过 `invoiceNumberControlIds` 配置发票号码文本控件。已填写的票号总是检查本地登记表，跨审批复用同一票号会阻止暂存。配置 `kingdeeReadback.invoiceHistory` 后追加金蝶历史查询。未上传发票且未填写票号时，建单后显示「无发票号，已跳过查重」。上传了发票但无法识别票号时，暂存会被拦截。飞书填单界面的提交拦截还需要接入提交前校验。
 
-启用 `--integration.real-test.finance-auto-save-draft=true` 后，定时采集、「读取审批」和「检查并推送」共用推送流程。已通过且配置了暂存的人民币报销先按来源编号查询，已存在且金额匹配则复用。新单通过发票和字段校验后，调用 `b_finance_test_bill_save` 暂存，再按来源编号回查。交付页显示后台保存的状态和单号。同一实例的手动推送在 60 秒内复用上次结果。开关关闭时页面仅查询金蝶，单次联调也可使用 `--integration.real-test.finance-save-draft=true` 显式暂存。
+启用 `--integration.real-test.finance-auto-save-draft=true` 后，定时采集和「读取审批」会自动推送。交付页「检查并推送」可以手动触发，同一实例在 60 秒内复用上次结果。单次启动联调需要显式传入 `--integration.real-test.finance-save-draft=true` 才会暂存。已通过且配置了暂存的人民币报销先按来源编号查询，已存在且金额匹配则复用。新单通过发票和字段校验后，调用 `b_finance_test_bill_save` 暂存，再按来源编号回查。交付页显示后台保存的状态和单号。
 
 ### 飞书表单改造方案
 

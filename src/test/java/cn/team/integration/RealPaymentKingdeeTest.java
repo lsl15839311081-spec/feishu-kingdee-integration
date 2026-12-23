@@ -8,6 +8,8 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.List;
+import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
@@ -16,6 +18,29 @@ import static org.mockito.Mockito.when;
 
 class RealPaymentKingdeeTest {
     private final ObjectMapper json = new ObjectMapper();
+
+    @Test
+    void configuredPaymentDraftAcceptsAnInstanceWithoutAnAllowlist() throws Exception {
+        var api = mock(EnterpriseApiClient.class);
+        var config = json.createObjectNode();
+        when(api.config("payment-kingdee.json")).thenReturn(config);
+        var payment = org.mockito.Mockito.spy(new RealPaymentKingdee(api, json));
+        var draft = json.readTree("{\"kingdeeDraft\":{}}");
+        var document = new Models.DocumentRequest("TEST-PAYMENT", Models.Business.PAYMENT,
+                Map.of("amount", BigDecimal.ONE, "applyingOrgCode", "TEST-ORG"), null,
+                List.of(Map.of("payeeType", "测试付款方")));
+        var expected = new RealPaymentKingdee.Payment("TEST-PAYMENT", BigDecimal.ONE, "测试付款方", "", "TEST-ORG");
+        org.mockito.Mockito.doReturn(null).when(payment).run(
+                org.mockito.ArgumentMatchers.eq(expected), org.mockito.ArgumentMatchers.eq(config),
+                org.mockito.ArgumentMatchers.any());
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> payment.saveDraft(document, json.createObjectNode()));
+        payment.saveDraft(document, draft);
+        org.mockito.Mockito.verify(payment).run(
+                org.mockito.ArgumentMatchers.eq(expected), org.mockito.ArgumentMatchers.eq(config),
+                org.mockito.ArgumentMatchers.any());
+    }
 
     @Test
     void paymentOverrideKeepsPackagedWidgetsAndVerifiesApprovedInstanceWithoutAnErpWrite() throws Exception {

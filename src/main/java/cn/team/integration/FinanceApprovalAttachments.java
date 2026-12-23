@@ -52,6 +52,21 @@ final class FinanceApprovalAttachments {
         return List.copyOf(links);
     }
 
+    static boolean hasValues(JsonNode controls, Set<String> ids) {
+        for (JsonNode control : controls) {
+            JsonNode value = control.path("value");
+            if (ids.contains(control.path("id").asText()) && !value.isMissingNode() && !value.isNull()
+                    && !(value.isContainerNode() && value.isEmpty())
+                    && !(value.isTextual() && value.asText().isBlank())) return true;
+            if ("fieldList".equals(control.path("type").asText()) && value.isArray()) {
+                for (JsonNode row : value) {
+                    if (hasValues(row, ids)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static void collect(JsonNode controls, Set<String> ids, Set<String> hosts, List<URI> links) {
         for (JsonNode control : controls) {
             String type = control.path("type").asText();

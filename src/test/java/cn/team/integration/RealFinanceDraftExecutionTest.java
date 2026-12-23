@@ -155,6 +155,7 @@ class RealFinanceDraftExecutionTest {
     @Test
     void staysReadOnlyWithoutTheExplicitWriteOption() throws Exception {
         configure();
+        ReflectionTestUtils.setField(capture, "autoSaveExpenseDraft", true);
         when(api.queryKingdee(eq(DOCUMENTS), any(ObjectNode.class))).thenReturn(json.readTree("{\"rows\":[],\"lastPage\":true,\"totalCount\":0}"));
         runner.run(new DefaultApplicationArguments());
         verify(api, never()).saveKingdee(anyString(), any(), anyString());
@@ -220,10 +221,9 @@ class RealFinanceDraftExecutionTest {
         when(api.queryKingdee(eq(DOCUMENTS), any(ObjectNode.class)))
                 .thenReturn(json.readTree(ABSENT), json.readTree(PRESENT));
         var delivery = delivery();
-        assertEquals(Map.of("state", "NO_DOCUMENT"), delivery.pushFinance(INSTANCE));
+        assertEquals(Map.of("state", "NO_DOCUMENT"), delivery.checkFinance(INSTANCE));
         when(api.queryKingdee(eq(DOCUMENTS), any(ObjectNode.class)))
                 .thenReturn(json.readTree(ABSENT), json.readTree(PRESENT));
-        ReflectionTestUtils.setField(capture, "autoSaveExpenseDraft", true);
         assertEquals(Map.of("state", "PUSHED_CREATED", "documentNo", "TEST-01"), delivery.pushFinance(INSTANCE));
         assertEquals(Map.of("state", "PUSHED_CREATED", "documentNo", "TEST-01"), delivery.pushFinance(INSTANCE));
         verify(api, org.mockito.Mockito.times(2)).readApproval(INSTANCE);
@@ -235,7 +235,8 @@ class RealFinanceDraftExecutionTest {
         configure();
         when(api.queryKingdee(eq(DOCUMENTS), any(ObjectNode.class))).thenReturn(json.readTree(ABSENT));
         capture.registerInvoices("OTHER-INSTANCE", "MEETING", List.of("00001234"));
-        ReflectionTestUtils.setField(capture, "autoSaveExpenseDraft", true);
+        org.junit.jupiter.api.Assertions.assertFalse(api.config("finance-preview.json")
+                .path("MEETING").path("kingdeeReadback").has("invoiceHistory"));
         assertEquals(Map.of("state", "INVOICE_DUPLICATE"), delivery().pushFinance(INSTANCE));
         verify(api, never()).saveKingdee(anyString(), any(), anyString());
     }
@@ -250,14 +251,45 @@ class RealFinanceDraftExecutionTest {
     }
 
     @Test
-    void missingInvoiceTextWithoutOcrBlocksWriting() throws Exception {
+    void uploadedInvoiceWithoutReadableTextStillBlocksWriting() throws Exception {
         configure();
         var approval = api.readApproval(INSTANCE);
         ((ObjectNode) approval.at("/form/1")).put("value", "");
+        ((ObjectNode) api.config("finance-preview.json").path("MEETING"))
+                .putArray("invoiceAttachmentControlIds").add("attachment");
+        ((com.fasterxml.jackson.databind.node.ArrayNode) approval.path("form")).addObject()
+                .put("id", "attachment").put("type", "attachment")
+                .putArray("value").add("https://example.test/invoice.png");
         when(api.queryKingdee(eq(DOCUMENTS), any(ObjectNode.class))).thenReturn(json.readTree(ABSENT));
         ReflectionTestUtils.setField(capture, "autoSaveExpenseDraft", true);
         assertEquals(Map.of("state", "INVOICE_UNREADABLE"), delivery().pushFinance(INSTANCE));
         verify(api, never()).saveKingdee(anyString(), any(), anyString());
+    }
+
+    @Test
+    void postCreatesDraftWithoutAutoSaveAndReportsSkippedInvoiceWhenNoInvoiceWasUploaded() throws Exception {
+        configure();
+        var approval = api.readApproval(INSTANCE);
+        ((ObjectNode) approval.at("/form/1")).put("value", "");
+        ((ObjectNode) api.config("finance-preview.json").path("MEETING"))
+                .putArray("invoiceAttachmentControlIds").add("attachment");
+        ((com.fasterxml.jackson.databind.node.ArrayNode) approval.path("form")).addObject()
+                .put("id", "attachment").put("type", "attachment").putArray("value");
+        when(api.queryKingdee(eq(DOCUMENTS), any(ObjectNode.class)))
+                .thenReturn(json.readTree(ABSENT), json.readTree(PRESENT));
+        ReflectionTestUtils.setField(capture, "autoSaveExpenseDraft", false);
+
+        org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(delivery()).build()
+                .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/delivery/common/approvals/" + INSTANCE + "/finance-check"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().json("""
+                        {"state":"PUSHED_CREATED","documentNo":"TEST-01","invoiceStatus":"INVOICE_SKIPPED"}
+                        """));
+        verify(api).saveKingdee(eq(SAVE), any(), eq("FINANCE:" + INSTANCE));
+        assertEquals("INVOICE_SKIPPED", db.queryForObject(
+                "SELECT error_type FROM finance_push_status WHERE instance_id=?", String.class, INSTANCE));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM invoice_registry", Integer.class));
     }
 
     @Test
