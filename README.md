@@ -187,4 +187,6 @@ RealKingdeeDocuments 提供公共的先查、保存、回查流程，调用方�
 
 C 模块本次核对、已确认的库存/出入库 API、未完成项和本地补充入口见 [C 模块核对与接入说明](docs/C模块核对与接入说明.md)。新增出入库调度默认关闭，文档和本地自动化测试不替代真实联调验收。
 
+交付页「物料与库存」新增「金蝶出入库单据目录」，定时同步金蝶其他入库单和其他出库单，金蝶手工新增的单据也会显示；飞书触发的后台任务保留在独立表格中。新增只读接口 `GET /api/delivery/c/inventory/catalog`、`POST /api/delivery/c/inventory/catalog/refresh`。列表查询按业务日期必填起点/终点，默认回溯 30 天，可在私有目录 `supply-inventory-catalog.json` 中调整 `lookbackDays`、组织过滤和接口路径；示例见 `examples/supply-inventory-catalog.example.json`。该改动尚未部署真实验收。
+
 管理平台新增「基础数据管理」，预置一个自定义组织、两个部门及三名虚构测试员工。可编辑、导入/导出 JSON，整体替换后写入公共组织映射表。真实映射须使用已人工核实的两端编码。具体字段格式、替换与 BCD 调用方式见 [基础数据管理说明](docs/foundation-directory.md)。

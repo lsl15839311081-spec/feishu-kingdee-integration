@@ -1,0 +1,15 @@
+{
+  "lookbackDays": 30,
+  "in": {
+    "path": "/v2/im/im_otherinbill/getList",
+    "detailPath": "/v2/im/im_otherinbill/query",
+    "organization": "",
+    "filter": {}
+  },
+  "out": {
+    "path": "/v2/im/im_otheroutbill/getList",
+    "detailPath": "/v2/im/im_otheroutbill/query",
+    "organization": "",
+    "filter": {}
+  }
+}

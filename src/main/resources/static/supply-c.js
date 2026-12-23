@@ -7,6 +7,7 @@
     REVIEW_REQUIRED: "需人工核对", SKIPPED: "未建单",
     SAVED_AWAITING_STOCK: "已建单，等待库存生效", SAVED_STOCK_READBACK: "已建单并查回可用量"
   };
+  const billStatusName = { A: "暂存", B: "已提交", C: "已审核" };
   async function request(path, options = {}) {
     const response = await fetch(path, {cache: "no-store", ...options});
     const body = await response.json();
@@ -62,9 +63,50 @@
         }
         target.append(row);
       }
-      if (!records.length) { const row=document.createElement("tr");cell(row,"暂无真实出入库任务").colSpan=5;target.append(row); }
+      if (!records.length) { const row=document.createElement("tr");cell(row,"暂无飞书触发的出入库任务").colSpan=5;target.append(row); }
     } catch (error) { byId("c-inventory-result").textContent=error.message; }
   }
+  async function loadCatalog() {
+    const target = byId("c-inventory-catalog-records"), result = byId("c-inventory-catalog-result");
+    try {
+      const records = await request("/api/delivery/c/inventory/catalog");
+      target.replaceChildren();
+      for (const r of records) {
+        const row = document.createElement("tr");
+        cell(row, r.documentNo);
+        cell(row, r.direction === "IN" ? "其他入库" : "其他出库");
+        cell(row, billStatusName[r.status] || r.status || "—");
+        cell(row, r.date || "—");
+        cell(row, r.organization || "—");
+        cell(row, r.warehouse || "—");
+        cell(row, r.lineSummary || "列表未返回明细");
+        cell(row, r.instanceId ? "飞书审批 " + r.instanceId : "金蝶手工");
+        cell(row, r.syncedAt || "—");
+        row.onclick = () => { byId("c-inventory-catalog-detail").textContent = JSON.stringify(r, null, 2); };
+        target.append(row);
+      }
+      if (!records.length) {
+        const row = document.createElement("tr");
+        const empty = cell(row, "暂无金蝶出入库单据，可点击“同步金蝶出入库单据”");
+        empty.colSpan = 9;
+        target.append(row);
+      }
+      result.textContent = "金蝶出入库单据 " + records.length + " 张；包含手工新增与飞书触发单据";
+    } catch (error) { result.textContent = error.message; }
+  }
   byId("c-inventory-refresh").onclick = load;
+  byId("c-inventory-catalog-refresh").onclick = async () => {
+    const button = byId("c-inventory-catalog-refresh");
+    button.disabled = true; byId("c-inventory-catalog-result").textContent = "正在同步金蝶出入库单据…";
+    try {
+      const result = await request("/api/delivery/c/inventory/catalog/refresh", { method: "POST" });
+      await loadCatalog();
+      byId("c-inventory-catalog-result").textContent = result.success
+        ? "同步完成，共同步 " + result.count + " 张金蝶出入库单据"
+        : "部分同步未成功：" + (result.errors || []).join("；") + "；已同步 " + result.count + " 张";
+    } catch (error) { byId("c-inventory-catalog-result").textContent = error.message; }
+    finally { button.disabled = false; }
+  };
   load();
+  loadCatalog();
 })();

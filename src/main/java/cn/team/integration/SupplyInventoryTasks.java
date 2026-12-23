@@ -150,7 +150,10 @@ class SupplyInventoryTasks {
 @ConditionalOnProperty(name="integration.real-test.enabled",havingValue="true")
 class SupplyInventoryApi {
     private final SupplyInventoryTasks tasks;
-    SupplyInventoryApi(SupplyInventoryTasks tasks) { this.tasks=tasks; }
+    private final SupplyInventoryCatalog catalog;
+    SupplyInventoryApi(SupplyInventoryTasks tasks,SupplyInventoryCatalog catalog) { this.tasks=tasks;this.catalog=catalog; }
     @GetMapping List<Map<String,Object>> records() { return tasks.records(); }
     @PostMapping("/{id}/retry") Map<String,Object> retry(@PathVariable String id) throws Exception { return tasks.execute(id); }
+    @GetMapping("/catalog") List<Map<String,Object>> catalog() { return catalog.records(); }
+    @PostMapping("/catalog/refresh") Map<String,Object> refreshCatalog() { return catalog.refresh(); }
 }

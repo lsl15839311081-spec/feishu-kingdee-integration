@@ -139,6 +139,20 @@ CREATE TABLE IF NOT EXISTS kingdee_purchase_snapshot (
     synced_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_kd_purchase_no (document_no)
 );
+CREATE TABLE IF NOT EXISTS kingdee_inventory_snapshot (
+    direction VARCHAR(8) NOT NULL,
+    document_id VARCHAR(128) NOT NULL,
+    document_no VARCHAR(128) NOT NULL,
+    organization_code VARCHAR(128),
+    document_status VARCHAR(32),
+    business_date VARCHAR(32),
+    warehouse_code VARCHAR(128),
+    modified_time VARCHAR(64),
+    raw_payload LONGTEXT NOT NULL,
+    synced_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (direction, document_id),
+    INDEX idx_kd_inventory_no (direction, document_no)
+);
 CREATE TABLE IF NOT EXISTS purchase_approval_mapping (
     instance_id VARCHAR(128) PRIMARY KEY,
     rule_json LONGTEXT NOT NULL,
