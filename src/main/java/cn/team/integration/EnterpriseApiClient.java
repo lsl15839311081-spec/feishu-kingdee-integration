@@ -55,7 +55,7 @@ public class EnterpriseApiClient {
     public JsonNode saveKingdee(String path,Object request,String idempotencyKey) throws Exception {
         if(idempotencyKey==null||idempotencyKey.isBlank())throw new IllegalArgumentException("Missing idempotency key");
         Map<String,String> headers=new HashMap<>(kingdeeHeaders());
-        headers.put("Idempotency-Key",idempotencyKey);
+        headers.put("Idempotency-Key",safeIdempotencyKey(idempotencyKey));
         return kingdeeCall(path,headers,request);
     }
 
@@ -87,6 +87,18 @@ public class EnterpriseApiClient {
         try { result.set("body",json.readTree(response.body())); }
         catch(Exception parse) { result.put("rawBody",response.body()); }
         return result;
+    }
+
+    /** Kingdee accepts Idempotency-Key lengths from 1 to 48. Keep long business keys stable. */
+    static String safeIdempotencyKey(String idempotencyKey) {
+        if(idempotencyKey.length()<=48) return idempotencyKey;
+        try {
+            byte[] digest=java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(idempotencyKey.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(digest).substring(0,32);
+        } catch(java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 unavailable",impossible);
+        }
     }
 
     JsonNode kingdeeCall(String path,Map<String,String> headers,Object body) throws Exception {
@@ -291,7 +303,7 @@ public class EnterpriseApiClient {
 
     JsonNode createPurchase(Map<String,String> headers,String key,Map<String,Object> request) throws Exception {
         Map<String,String> withKey=new HashMap<>(headers);
-        withKey.put("Idempotency-Key",key);
+        withKey.put("Idempotency-Key",safeIdempotencyKey(key));
         return post(kingdee+"/kapi/v2/pm/pm_purapplybill/add",Map.of("data",List.of(request)),withKey);
     }
     private String secret(String name) throws Exception {return Files.readString(credentials.resolve(name)).strip();}
