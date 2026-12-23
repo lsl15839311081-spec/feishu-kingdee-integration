@@ -64,6 +64,50 @@ public final class PurchaseLineMapping {
         return new Result(List.copyOf(lines), total);
     }
 
+    /**
+     * Default automatic-creation mapping. Sends only fields already confirmed on the
+     * standard purchase application add API; price, amount, specification and delivery
+     * date remain ERP-controlled until a verified strict field contract is configured.
+     */
+    public static List<Map<String,Object>> mapBasic(List<?> source, String org, String date, JsonNode rule) {
+        LocalDate.parse(date);
+        if (source == null || source.isEmpty()) throw new IllegalArgumentException("采购明细不能为空");
+        List<Map<String,Object>> lines = new ArrayList<>();
+        for (Object row : source) {
+            Map<?,?> values = (Map<?,?>) row;
+            String original = Objects.toString(values.get("materialCode"), "").trim();
+            if (original.isEmpty()) throw new IllegalArgumentException("缺少来源物料编码；不自动按名称匹配");
+            JsonNode material = rule.path("materials").path(original);
+            String code = material.path("code").asText(), unit = material.path("unit").asText();
+            if (code.isBlank() || unit.isBlank()) throw new IllegalArgumentException("缺少已确认的物料及单位映射");
+            String suppliedUnit = Objects.toString(values.get("purchaseUnit"), "").trim();
+            if (!suppliedUnit.isEmpty() && !unit.equals(suppliedUnit))
+                throw new IllegalArgumentException("申请计量单位与已确认单位不同，需确认换算");
+            BigDecimal quantity = new BigDecimal(Objects.toString(values.get("quantity"), "0")).stripTrailingZeros();
+            if (quantity.signum() <= 0 || quantity.scale() > 6 || quantity.precision()-quantity.scale() > 18)
+                throw new IllegalArgumentException("采购数量无效");
+            Map<String,Object> line = new LinkedHashMap<>();
+            line.put("entryreqorg_number", org);
+            line.put("linetype_number", "010");
+            line.put("material_number", code);
+            line.put("unit_number", unit);
+            line.put("applyqty", quantity);
+            line.put("entrypurog_number", org);
+            line.put("reqdate", date);
+            lines.add(line);
+        }
+        return List.copyOf(lines);
+    }
+
+    /** Basic readback identity check. A returned source reference must still match the approval. */
+    public static boolean matchesBasic(JsonNode document, Map<String,Object> expected) {
+        if (!Objects.toString(expected.get("org_number"), "").equals(document.path("org_number").asText())) return false;
+        if (!Objects.toString(expected.get("billno"), "").equals(document.path("billno").asText())) return false;
+        if (document.path("id").asText().isBlank()) return false;
+        String source = document.path("trdbillno").asText("");
+        return source.isBlank() || Objects.toString(expected.get("trdbillno"), "").equals(source);
+    }
+
     /** Readback must contain the complete detail array, including every configured business field. */
     public static boolean matches(JsonNode document, Map<String,Object> expected, com.fasterxml.jackson.databind.ObjectMapper json) {
         for (String key : List.of("org_number", "billno", "trdbillno"))
