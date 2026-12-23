@@ -1,6 +1,8 @@
 package cn.team.integration;
 
 import cn.team.integration.business.supply.FeishuProcurementAdapter;
+import cn.team.integration.business.supply.PurchaseLineMapping;
+import cn.team.integration.business.supply.RealSupplyQueryAdapter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -21,10 +23,11 @@ class PurchaseApprovalPoll {
     private final String template;
     private final RealKingdeeDocuments documents;
     private final FoundationMappings foundation;
+    private final SupplyRealQueries queries;
 
-    PurchaseApprovalPoll(EnterpriseApiClient api,JdbcTemplate db,ObjectMapper json,FeishuProcurementAdapter adapter, RealKingdeeDocuments documents, FoundationMappings foundation,
+    PurchaseApprovalPoll(EnterpriseApiClient api,JdbcTemplate db,ObjectMapper json,FeishuProcurementAdapter adapter, RealKingdeeDocuments documents, FoundationMappings foundation, SupplyRealQueries queries,
             @Value("${integration.real-test.purchase-template:D5E955E3-2E7A-4202-8963-C352F45AE7F5}") String template) {
-        this.api=api;this.db=db;this.json=json;this.adapter=adapter;this.template=template;this.documents=documents;this.foundation=foundation;
+        this.api=api;this.db=db;this.json=json;this.adapter=adapter;this.template=template;this.documents=documents;this.foundation=foundation;this.queries=queries;
     }
 
 
@@ -44,7 +47,7 @@ class PurchaseApprovalPoll {
         } catch(Exception ex) { throw new IllegalStateException("飞书采购审批列表同步失败"); }
     }
 
-    private void process(String token,String id,JsonNode rules) throws Exception {
+    void process(String token,String id,JsonNode rules) throws Exception {
         JsonNode approval=api.feishuApproval(token,id);
         if(!template.equals(approval.path("approval_code").asText()) || !id.equals(approval.path("instance_code").asText())) return;
         String status=approval.path("status").asText();
@@ -54,7 +57,10 @@ class PurchaseApprovalPoll {
             VALUES(?,?,'PROCUREMENT',?,?,?) ON DUPLICATE KEY UPDATE approval_status=VALUES(approval_status),
             raw_payload=VALUES(raw_payload),updated_at=CURRENT_TIMESTAMP
             """,id,template,applicant,status,approval.toString());
-        if(db.queryForObject("SELECT COUNT(*) FROM document_relation WHERE instance_id=? AND kingdee_form_id='pm_purapplybill'",Integer.class,id)>0) return;
+        if(db.queryForObject("SELECT COUNT(*) FROM document_relation WHERE instance_id=? AND kingdee_form_id='pm_purapplybill'",Integer.class,id)>0) {
+            reviewLinkedApproval(id,approval);
+            return;
+        }
         String key="REAL_PURCHASE:"+id;
         db.update("""
             INSERT INTO sync_task(task_key,instance_id,task_type,source_system,target_system,status,retry_count)
@@ -74,18 +80,11 @@ class PurchaseApprovalPoll {
                     rule.path("organization").asText(), approval.path("department_id").asText());
             String org=mapped.organizationCode();
             if(org.isBlank()) throw new IllegalArgumentException("缺少组织映射");
-            List<Map<String,Object>> lines=new ArrayList<>();
-            for(Object item:(List<?>)source.fields().get("items")) {
-                Map<?,?> values=(Map<?,?>)item;
-                String original=Objects.toString(values.get("materialCode"),"");
-                JsonNode material=rule.path("materials").path(original);
-                String code=material.path("code").asText(),unit=material.path("unit").asText();
-                if(code.isBlank()||unit.isBlank()) throw new IllegalArgumentException("缺少物料及单位映射");
-                BigDecimal qty=new BigDecimal(Objects.toString(values.get("quantity"),"0"));
-                if(qty.signum()<=0) throw new IllegalArgumentException("采购数量无效");
-                lines.add(Map.of("entryreqorg_number",org,"linetype_number","010","material_number",code,
-                        "unit_number",unit,"applyqty",qty,"entrypurog_number",org,"reqdate",source.fields().get("expectedDeliveryDate")));
-            }
+            String taxBasis=rule.path("amountRule").path("taxBasis").asText();
+            var lineResult=PurchaseLineMapping.map((List<?>)source.fields().get("items"),org,
+                    Objects.toString(source.fields().get("expectedDeliveryDate"),""),rule,
+                    (organization,material,unit,date)->queries.purchasePrice(organization,material,unit,date,taxBasis));
+            var lines=lineResult.lines();
             String no="FKTEST-"+id.replace("-","").substring(0,16);
             Map<String,Object> request=new LinkedHashMap<>(Map.of("org_number",org,"billno",no,"billtype_number","pm_PurApplyBill_STD_BT_S",
                     "biztype_number","110","biztime",LocalDate.now(ZoneId.of("Asia/Shanghai")).toString(),"currency_number","CNY",
@@ -109,8 +108,7 @@ class PurchaseApprovalPoll {
             var headers=api.kingdeeHeaders();
             JsonNode found=documents.saveAndReadback("/v2/pm/pm_purapplybill/add",
                     Map.of("data",List.of(request)),no,()->find(headers,no),
-                    row->org.equals(row.path("org_number").asText())
-                            && no.equals(row.path("billno").asText()) && !row.path("id").asText().isBlank());
+                    row->PurchaseLineMapping.matches(row,request,json));
             db.update("""
                 INSERT INTO document_relation(instance_id,kingdee_organization_code,kingdee_form_id,document_no,kingdee_document_id,document_status)
                 VALUES(?,?,'pm_purapplybill',?,?,?) ON DUPLICATE KEY UPDATE document_status=VALUES(document_status),updated_at=CURRENT_TIMESTAMP
@@ -123,9 +121,39 @@ class PurchaseApprovalPoll {
         }
     }
 
+    private void reviewLinkedApproval(String id,JsonNode approval) throws Exception {
+        String key="REAL_PURCHASE:"+id;
+        String reason=null;
+        if(!"APPROVED".equals(approval.path("status").asText())) reason="已建采购单的审批状态改变，需人工核对";
+        else {
+            try {
+                List<String> payloads=db.queryForList("SELECT request_payload FROM sync_task WHERE task_key=?",String.class,key);
+                JsonNode previous=payloads.isEmpty()||payloads.getFirst()==null?json.createObjectNode():json.readTree(payloads.getFirst());
+                JsonNode current=json.valueToTree(adapter.normalize(approval,null).fields());
+                if(!previous.path("原始审批字段").equals(current)) reason="已建采购单的审批明细改变或缺少基线，需人工核对";
+            } catch(Exception invalid) { reason="已建采购单的审批字段无法复核，需人工核对"; }
+        }
+        if(reason==null) return; // Never auto-clear an existing manual review decision.
+        var existing=db.queryForList("SELECT status,last_error FROM sync_task WHERE task_key=?",key);
+        if(!existing.isEmpty() && "REVIEW_REQUIRED".equals(existing.getFirst().get("status")) && reason.equals(existing.getFirst().get("last_error"))) return;
+        db.update("""
+            INSERT INTO sync_task(task_key,instance_id,task_type,source_system,target_system,status,retry_count)
+            VALUES(?,?,'REAL_PURCHASE_APPROVAL','FEISHU','KINGDEE','RUNNING',1)
+            ON DUPLICATE KEY UPDATE retry_count=retry_count+1,updated_at=CURRENT_TIMESTAMP
+            """,key,id);
+        long task=db.queryForObject("SELECT id FROM sync_task WHERE task_key=?",Long.class,key);
+        int attempt=db.queryForObject("SELECT retry_count FROM sync_task WHERE id=?",Integer.class,task);
+        finish(task,attempt,"REVIEW_REQUIRED",reason,null);
+    }
+
     private JsonNode find(Map<String,String> headers,String no) throws Exception {
         JsonNode found=null;
-        for(JsonNode row:api.kingdeeList(headers,1,10,Map.of("billno",List.of(no))).path("data").path("rows"))
+        JsonNode data=api.kingdeeList(headers,1,100,Map.of("billno",List.of(no))).path("data");
+        JsonNode rows=data.path("rows");
+        if(!rows.isArray() || (!data.path("lastPage").asBoolean() &&
+                (!data.path("totalCount").canConvertToInt() || data.path("totalCount").asInt()!=rows.size())))
+            throw new IllegalStateException("采购回查分页未证实完整，停止建单");
+        for(JsonNode row:rows)
             if(no.equals(row.path("billno").asText())) {
                 if(found!=null) throw new IllegalStateException("重复金蝶单号");
                 found=row;
@@ -182,7 +210,13 @@ class PurchaseApprovalPoll {
                 return request.organization().equals(item.get("organization")) && choice.code().equals(item.get("code")) && choice.unit().equals(item.get("unit"));
             })) throw new IllegalArgumentException("请选择目录内已验证的测试物料及单位");
         }
-        String rule=json.writeValueAsString(Map.of("organization",request.organization(),"materials",request.materials(),"testOnly",true));
+        List<String> previous=db.queryForList("SELECT rule_json FROM purchase_approval_mapping WHERE instance_id=?",String.class,id);
+        JsonNode configured=previous.isEmpty()?api.purchaseRules().path("instances").path(id):json.readTree(previous.getFirst());
+        var merged=configured.isObject()?((com.fasterxml.jackson.databind.node.ObjectNode)configured).deepCopy():json.createObjectNode();
+        merged.put("organization",request.organization());
+        merged.set("materials",json.valueToTree(request.materials()));
+        merged.put("testOnly",true);
+        String rule=json.writeValueAsString(merged);
         db.update("""
             INSERT INTO purchase_approval_mapping(instance_id,rule_json) VALUES(?,?)
             ON DUPLICATE KEY UPDATE rule_json=VALUES(rule_json),updated_at=CURRENT_TIMESTAMP

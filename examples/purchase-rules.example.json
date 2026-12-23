@@ -3,6 +3,19 @@
   "instances": {
     "APPROVAL-INSTANCE-ID": {
       "organization": "TEST-ORG",
+      "amountRule": {
+        "confirmed": false,
+        "scale": 2,
+        "rounding": "HALF_UP",
+        "taxBasis": "TAX_EXCLUSIVE",
+        "priceDateBasis": "EXPECTED_DELIVERY_DATE"
+      },
+      "lineFields": {
+        "specification": "",
+        "deliveryDate": "",
+        "unitPrice": "price",
+        "amount": ""
+      },
       "materials": {
         "SOURCE-MATERIAL": {
           "code": "KINGDEE-TEST-MATERIAL",
