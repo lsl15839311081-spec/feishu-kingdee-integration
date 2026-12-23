@@ -47,6 +47,28 @@ class PurchaseLineMappingTest {
         JsonNode bad=rule(); ((com.fasterxml.jackson.databind.node.ObjectNode)bad.path("amountRule")).put("confirmed",false);
         assertThrows(IllegalArgumentException.class,()->map(List.of(row("1")),bad));
     }
+    @Test void basicMappingSendsOnlyConfirmedStandardFields() throws Exception {
+        JsonNode rule=json.readTree("{\"materials\":{\"SOURCE\":{\"code\":\"MAT\",\"unit\":\"PCS\"}}}");
+        var lines=PurchaseLineMapping.mapBasic(List.of(row("3")),"ORG","2026-12-25",rule);
+        var line=lines.getFirst();
+        assertEquals("ORG",line.get("entryreqorg_number"));
+        assertEquals("MAT",line.get("material_number"));
+        assertEquals("PCS",line.get("unit_number"));
+        assertEquals("3",line.get("applyqty").toString());
+        assertEquals("2026-12-25",line.get("reqdate"));
+        assertFalse(line.containsKey("price"));
+        assertFalse(line.containsKey("spec"));
+        assertFalse(line.containsKey("amount"));
+    }
+
+    @Test void basicReadbackAllowsMissingSourceButRejectsAnotherSource() throws Exception {
+        Map<String,Object> expected=Map.of("org_number","ORG","billno","BILL","trdbillno","SOURCE-ID");
+        JsonNode document=json.readTree("{\"id\":\"ID\",\"org_number\":\"ORG\",\"billno\":\"BILL\"}");
+        assertTrue(PurchaseLineMapping.matchesBasic(document,expected));
+        ((com.fasterxml.jackson.databind.node.ObjectNode)document).put("trdbillno","OTHER");
+        assertFalse(PurchaseLineMapping.matchesBasic(document,expected));
+    }
+
     @Test void readbackRequiresMatchingSourceAndEveryLineBusinessValue() throws Exception {
         var lines=map(List.of(row("1"),row("3")),rule()).lines();
         Map<String,Object> request=Map.of("org_number","ORG","billno","BILL","trdbillno","SOURCE-ID","billentry",lines);

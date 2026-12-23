@@ -80,11 +80,16 @@ class PurchaseApprovalPoll {
                     rule.path("organization").asText(), approval.path("department_id").asText());
             String org=mapped.organizationCode();
             if(org.isBlank()) throw new IllegalArgumentException("缺少组织映射");
-            String taxBasis=rule.path("amountRule").path("taxBasis").asText();
-            var lineResult=PurchaseLineMapping.map((List<?>)source.fields().get("items"),org,
-                    Objects.toString(source.fields().get("expectedDeliveryDate"),""),rule,
-                    (organization,material,unit,date)->queries.purchasePrice(organization,material,unit,date,taxBasis));
-            var lines=lineResult.lines();
+            boolean strict="STRICT".equalsIgnoreCase(rule.path("lineMappingMode").asText("BASIC"));
+            String deliveryDate=Objects.toString(source.fields().get("expectedDeliveryDate"),"");
+            List<Map<String,Object>> lines;
+            if (strict) {
+                String taxBasis=rule.path("amountRule").path("taxBasis").asText();
+                lines=PurchaseLineMapping.map((List<?>)source.fields().get("items"),org,deliveryDate,rule,
+                        (organization,material,unit,date)->queries.purchasePrice(organization,material,unit,date,taxBasis)).lines();
+            } else {
+                lines=PurchaseLineMapping.mapBasic((List<?>)source.fields().get("items"),org,deliveryDate,rule);
+            }
             String no="FKTEST-"+id.replace("-","").substring(0,16);
             Map<String,Object> request=new LinkedHashMap<>(Map.of("org_number",org,"billno",no,"billtype_number","pm_PurApplyBill_STD_BT_S",
                     "biztype_number","110","biztime",LocalDate.now(ZoneId.of("Asia/Shanghai")).toString(),"currency_number","CNY",
@@ -108,7 +113,7 @@ class PurchaseApprovalPoll {
             var headers=api.kingdeeHeaders();
             JsonNode found=documents.saveAndReadback("/v2/pm/pm_purapplybill/add",
                     Map.of("data",List.of(request)),no,()->find(headers,no),
-                    row->PurchaseLineMapping.matches(row,request,json));
+                    row->strict?PurchaseLineMapping.matches(row,request,json):PurchaseLineMapping.matchesBasic(row,request));
             db.update("""
                 INSERT INTO document_relation(instance_id,kingdee_organization_code,kingdee_form_id,document_no,kingdee_document_id,document_status)
                 VALUES(?,?,'pm_purapplybill',?,?,?) ON DUPLICATE KEY UPDATE document_status=VALUES(document_status),updated_at=CURRENT_TIMESTAMP

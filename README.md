@@ -119,7 +119,8 @@ mysql -u integration -p integration_mock < src/main/resources/schema-base.sql
 - 金蝶采购 getList 分页查询，按内部单据 ID 更新 kingdee_purchase_snapshot；同时更新 document_relation 的状态。默认每 120 秒轮询，可配置 integration.real-test.catalog-interval-ms。同步失败保留最近一次成功数据，在同步日志中记录结果。
 - 飞书采购审批使用 instances 列表及详情 API，每 120 秒查询配置模板最近 30 天的审批，既有已发现实例持续查询。可配置 integration.real-test.purchase-template、integration.real-test.approval-interval-ms、purchase-rules.json 的 lookbackDays（1 至 90）。审批通过且具有明确测试映射时，才生成金蝶暂存单。未通过审批等待，未配置映射进入 NEEDS_MAPPING。
 - 测试映射可由管理员在网页选择目录中已出现的测试物料及单位，保存后自动轮询处理，也可在凭证目录使用 purchase-rules.json 设置指定审批规则。映射仅适用于指定审批实例；已有金蝶关联的审批不可再次配置。正式物料主数据、人员部门映射以及金额字段仍需扩展。测试映射的备选来源为金蝶采购单明细。
-- 示例配置见 examples/purchase-rules.example.json。测试环境默认组织、指定物料与单位以真实测试账套有效编码为准，申请人及部门的正式映射仍待接入。金额暂不写入金蝶单据。
+- 采购建单默认使用 BASIC 映射：审批通过且组织、物料、单位映射完整后，自动生成金蝶采购申请暂存单，明细仅发送已确认的标准字段（物料、单位、数量、需求日期），价格、金额和规格由金蝶自行处理。需要逐行金额校验时，可将规则的 `lineMappingMode` 设为 `STRICT`，并补齐已确认的 `amountRule`、`lineFields` 和真实价格查询契约。
+- 示例配置见 examples/purchase-rules.example.json（BASIC）；严格模式见 examples/purchase-rules-strict.example.json。测试环境默认组织、指定物料与单位以真实测试账套有效编码为准，申请人及部门的正式映射仍待接入。金额暂不写入金蝶单据。
 - 建单用确定性单号 FKTEST- + 审批 UUID 去掉连字符后的前 16 位。提交前查询该单号，重试复用幂等键，回查成功后登记关联；金蝶提交、审核由业务人员在金蝶办理。
 - 飞书多维表格目标通过凭证目录 purchase-bitable.json 配置 app_token、table_id、url。表中需有文本字段：金蝶单据ID、单据编号、单据状态、组织编码、业务日期、飞书审批编号、物料明细。按金蝶内部 ID 查询表格，新增或更新记录，单据状态随轮询更新；重复同步复用已有记录。将测试表格配置在服务账号私有目录。
 - 新增采购快照和审批映射表由 schema-base.sql 自动初始化。真实采购同步使用独立任务类型 PURCHASE_CATALOG、REAL_PURCHASE_APPROVAL，保留模拟联调服务。接口和日志均不返回访问令牌。
