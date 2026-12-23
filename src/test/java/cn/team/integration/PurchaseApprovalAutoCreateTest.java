@@ -45,11 +45,16 @@ class PurchaseApprovalAutoCreateTest {
         when(api.kingdeeHeaders()).thenReturn(Map.of("accesstoken","token"));
     }
 
-    private void source(String materialCode) {
+    private void source(String materialCode) { source(materialCode,null); }
+
+    private void source(String materialCode,String warehouseFlag) {
+        Map<String,Object> fields=new LinkedHashMap<>();
+        fields.put("expectedDeliveryDate","2026-12-25");
+        fields.put("items",List.of(Map.of("materialCode",materialCode,"quantity","3",
+                "specification","SPEC","submittedAmount","999")));
+        if(warehouseFlag!=null) fields.put("involvesWarehouse",warehouseFlag);
         when(adapter.normalize(eq(approval),isNull())).thenReturn(new Models.Approval(id,
-                Models.Business.PROCUREMENT,Models.ApprovalStatus.APPROVED,"USER",
-                Map.of("expectedDeliveryDate","2026-12-25","items",List.of(Map.of(
-                        "materialCode",materialCode,"quantity","3","specification","SPEC","submittedAmount","999")))));
+                Models.Business.PROCUREMENT,Models.ApprovalStatus.APPROVED,"USER",fields));
     }
 
     private void readback() throws Exception {
@@ -124,5 +129,38 @@ class PurchaseApprovalAutoCreateTest {
                 String.class,"REAL_PURCHASE:"+id));
         assertTrue(db.queryForList("SELECT instance_id FROM purchase_approval_mapping").isEmpty());
         verify(api,never()).saveKingdee(anyString(),any(),anyString());
+    }
+
+    @Test void warehousePurchaseQueuesOtherOutboundAfterPurchaseApplication() throws Exception {
+        db.update("""
+            INSERT INTO integration_material_catalog(organization_code,material_code,material_name,unit_code,active)
+            VALUES('ORG','Item-00000001','物料1','pcs',TRUE)
+            """);
+        source("Item-00000001","是");
+        readback();
+
+        poll.process("token",id,json.readTree("{\"instances\":{}}"));
+
+        assertEquals("VERIFIED",db.queryForObject("SELECT status FROM sync_task WHERE task_key=?",
+                String.class,"REAL_PURCHASE:"+id));
+        assertEquals("PENDING",db.queryForObject("SELECT status FROM sync_task WHERE task_key=?",
+                String.class,PurchaseStockOutbound.TASK_KEY_PREFIX+id));
+    }
+
+    @Test void nonWarehousePurchaseCreatesOnlyPurchaseApplication() throws Exception {
+        db.update("""
+            INSERT INTO integration_material_catalog(organization_code,material_code,material_name,unit_code,active)
+            VALUES('ORG','Item-00000001','物料1','pcs',TRUE)
+            """);
+        source("Item-00000001","否");
+        readback();
+
+        poll.process("token",id,json.readTree("{\"instances\":{}}"));
+
+        assertEquals("VERIFIED",db.queryForObject("SELECT status FROM sync_task WHERE task_key=?",
+                String.class,"REAL_PURCHASE:"+id));
+        assertEquals(0,db.queryForObject("""
+                SELECT COUNT(*) FROM sync_task WHERE task_type='REAL_PURCHASE_OUTBOUND' AND instance_id=?
+                """,Integer.class,id));
     }
 }

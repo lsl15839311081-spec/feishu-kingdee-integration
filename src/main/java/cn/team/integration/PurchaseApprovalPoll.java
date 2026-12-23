@@ -58,7 +58,12 @@ class PurchaseApprovalPoll {
             raw_payload=VALUES(raw_payload),updated_at=CURRENT_TIMESTAMP
             """,id,template,applicant,status,approval.toString());
         if(db.queryForObject("SELECT COUNT(*) FROM document_relation WHERE instance_id=? AND kingdee_form_id='pm_purapplybill'",Integer.class,id)>0) {
-            reviewLinkedApproval(id,approval);
+            if(reviewLinkedApproval(id,approval)&&"APPROVED".equals(approval.path("status").asText())) {
+                try {
+                    var source=adapter.normalize(approval,null);
+                    if(PurchaseStockOutbound.involvesWarehouse(source)) queueOutbound(id);
+                } catch(Exception invalid) { /* the linked approval remains visible; the next poll retries */ }
+            }
             return;
         }
         String key="REAL_PURCHASE:"+id;
@@ -127,6 +132,7 @@ class PurchaseApprovalPoll {
                 INSERT INTO document_relation(instance_id,kingdee_organization_code,kingdee_form_id,document_no,kingdee_document_id,document_status)
                 VALUES(?,?,'pm_purapplybill',?,?,?) ON DUPLICATE KEY UPDATE document_status=VALUES(document_status),updated_at=CURRENT_TIMESTAMP
                 """,id,org,no,found.path("id").asText(),found.path("billstatus").asText());
+            if(PurchaseStockOutbound.involvesWarehouse(source)) queueOutbound(id);
             finish(task,attempt,"VERIFIED",null,payload);
         } catch(IllegalArgumentException ex) {
             finish(task,attempt,"NEEDS_MAPPING",ex.getMessage(),null);
@@ -173,7 +179,15 @@ class PurchaseApprovalPoll {
         return rule;
     }
 
-    private void reviewLinkedApproval(String id,JsonNode approval) throws Exception {
+    private void queueOutbound(String id) {
+        db.update("""
+            INSERT INTO sync_task(task_key,instance_id,task_type,source_system,target_system,status,retry_count)
+            VALUES(?,?,'REAL_PURCHASE_OUTBOUND','FEISHU','KINGDEE','PENDING',0)
+            ON DUPLICATE KEY UPDATE task_key=VALUES(task_key)
+            """,PurchaseStockOutbound.TASK_KEY_PREFIX+id,id);
+    }
+
+    private boolean reviewLinkedApproval(String id,JsonNode approval) throws Exception {
         String key="REAL_PURCHASE:"+id;
         String reason=null;
         if(!"APPROVED".equals(approval.path("status").asText())) reason="已建采购单的审批状态改变，需人工核对";
@@ -185,9 +199,9 @@ class PurchaseApprovalPoll {
                 if(!previous.path("原始审批字段").equals(current)) reason="已建采购单的审批明细改变或缺少基线，需人工核对";
             } catch(Exception invalid) { reason="已建采购单的审批字段无法复核，需人工核对"; }
         }
-        if(reason==null) return; // Never auto-clear an existing manual review decision.
+        if(reason==null) return true; // Never auto-clear an existing manual review decision.
         var existing=db.queryForList("SELECT status,last_error FROM sync_task WHERE task_key=?",key);
-        if(!existing.isEmpty() && "REVIEW_REQUIRED".equals(existing.getFirst().get("status")) && reason.equals(existing.getFirst().get("last_error"))) return;
+        if(!existing.isEmpty() && "REVIEW_REQUIRED".equals(existing.getFirst().get("status")) && reason.equals(existing.getFirst().get("last_error"))) return false;
         db.update("""
             INSERT INTO sync_task(task_key,instance_id,task_type,source_system,target_system,status,retry_count)
             VALUES(?,?,'REAL_PURCHASE_APPROVAL','FEISHU','KINGDEE','RUNNING',1)
@@ -196,6 +210,7 @@ class PurchaseApprovalPoll {
         long task=db.queryForObject("SELECT id FROM sync_task WHERE task_key=?",Long.class,key);
         int attempt=db.queryForObject("SELECT retry_count FROM sync_task WHERE id=?",Integer.class,task);
         finish(task,attempt,"REVIEW_REQUIRED",reason,null);
+        return false;
     }
 
     private JsonNode find(Map<String,String> headers,String no) throws Exception {
@@ -276,11 +291,28 @@ class PurchaseApprovalPoll {
         return Map.of("saved",true);
     }
     List<Map<String,Object>> approvals() {
-        return db.queryForList("""
-            SELECT a.instance_id,JSON_UNQUOTE(JSON_EXTRACT(a.raw_payload,'$.serial_number')) serial_no,a.approval_status,a.updated_at,t.status,t.last_error,
-               (SELECT MIN(r.document_no) FROM document_relation r WHERE r.instance_id=a.instance_id AND r.kingdee_form_id='pm_purapplybill') document_no
+        List<Map<String,Object>> rows=db.queryForList("""
+            SELECT a.instance_id,a.approval_status,a.updated_at,t.status,t.last_error,
+               (SELECT MIN(r.document_no) FROM document_relation r WHERE r.instance_id=a.instance_id AND r.kingdee_form_id='pm_purapplybill') document_no,
+               (SELECT MIN(r.document_no) FROM document_relation r WHERE r.instance_id=a.instance_id AND r.kingdee_form_id='im_otheroutbill') outbound_no,
+               (SELECT o.status FROM sync_task o WHERE o.task_key=CONCAT('REAL_PURCHASE_OUTBOUND:',a.instance_id)) outbound_status,
+               (SELECT o.last_error FROM sync_task o WHERE o.task_key=CONCAT('REAL_PURCHASE_OUTBOUND:',a.instance_id)) outbound_error,
+               a.raw_payload raw_payload
             FROM approval_record a LEFT JOIN sync_task t ON t.task_key=CONCAT('REAL_PURCHASE:',a.instance_id)
-            WHERE a.approval_code=? AND a.business_type='PROCUREMENT' ORDER BY serial_no DESC,a.created_at DESC
+            WHERE a.approval_code=? AND a.business_type='PROCUREMENT' ORDER BY a.created_at DESC
             """,template);
+        for(Map<String,Object> row:rows) {
+            String raw=Objects.toString(row.remove("raw_payload"),"");
+            try {
+                JsonNode payload=json.readTree(raw);
+                row.put("serial_no",payload.path("serial_number").asText(""));
+                row.put("involves_warehouse",PurchaseStockOutbound.involvesWarehouse(adapter.normalize(payload,null)));
+            } catch(Exception invalid) {
+                row.put("serial_no","");
+                row.put("involves_warehouse",false); // keep the row visible even if legacy form data is invalid
+            }
+        }
+        rows.sort(Comparator.comparing((Map<String,Object> row)->Objects.toString(row.get("serial_no"),"")).reversed());
+        return rows;
     }
 }
