@@ -24,7 +24,9 @@ class RealFinancePreviewTest {
         org.junit.jupiter.api.Assertions.assertTrue(finance.rules().at(query).isMissingNode());
         org.mockito.Mockito.when(api.pointsToKingdeeTestAccount()).thenReturn(true);
         var rules = finance.rules();
-        assertEquals("/data/billno", rules.at(query + "/inputFields/billNumber").asText());
+        assertEquals("/data/trdbizno", rules.at(query + "/inputFields/source").asText());
+        assertEquals("/v2/bo13/em/er_dailyreimbursbill/b_finance_test_bill_query_trd",
+                rules.at(query + "/path").asText());
         var mapped = finance.preview(payment, rules);
         assertEquals(Models.Business.PAYMENT, mapped.businessType());
         assertEquals("2026-12-21", mapped.fields().get("paymentDate"));

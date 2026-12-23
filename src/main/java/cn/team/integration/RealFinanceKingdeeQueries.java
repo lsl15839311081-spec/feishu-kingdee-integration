@@ -78,14 +78,22 @@ final class RealFinanceKingdeeQueries {
         }
         JsonNode response = api.queryKingdee(path, body);
         JsonNode rows = response.at(pointer(contract, "rowsPointer"));
+        if (contract.has("totalCountPointer")) {
+            JsonNode totalCount = response.at(pointer(contract, "totalCountPointer"));
+            if (!contract.has("lastPagePointer") && rows.isMissingNode()
+                    && totalCount.isIntegralNumber() && totalCount.bigIntegerValue().signum() == 0) {
+                rows = json.createArrayNode();
+            }
+            if (!totalCount.isIntegralNumber() || !totalCount.canConvertToLong() || totalCount.longValue() != rows.size()) {
+                throw new IllegalStateException("Kingdee finance result is incomplete");
+            }
+        }
         if (!rows.isArray()) {
             throw new IllegalStateException("Kingdee finance query did not return a row array");
         }
-        if (contract.has("lastPagePointer") || contract.has("totalCountPointer")) {
+        if (contract.has("lastPagePointer")) {
             JsonNode lastPage = response.at(pointer(contract, "lastPagePointer"));
-            JsonNode totalCount = response.at(pointer(contract, "totalCountPointer"));
-            if (!lastPage.isBoolean() || !lastPage.booleanValue() || !totalCount.isIntegralNumber()
-                    || !totalCount.canConvertToLong() || totalCount.longValue() != rows.size()) {
+            if (!lastPage.isBoolean() || !lastPage.booleanValue()) {
                 throw new IllegalStateException("Kingdee finance result is incomplete");
             }
         }

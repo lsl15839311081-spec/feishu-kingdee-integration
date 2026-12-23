@@ -2,6 +2,18 @@
   "A03BA632-F22F-4788-A211-C75BCF8133CB": {
     "type": "MEETING_TRAINING",
     "currency": "CNY",
+    "kingdeeDraft": {
+      "path": "/v2/bo13/em/er_dailyreimbursbill/b_finance_test_bill_save",
+      "allowedInstance": "",
+      "draftStatus": "A",
+      "sourcePointer": "/data/trdbizno",
+      "draftOnlyConfirmed": true,
+      "uniqueSourceConfirmed": true,
+      "bizdate": "",
+      "applier_number": "",
+      "costcompany_number": "",
+      "noTaxConfirmed": false
+    },
     "fields": {
       "amount": "widget17918950918870001",
       "expenseReason": "widget16510509704570001",

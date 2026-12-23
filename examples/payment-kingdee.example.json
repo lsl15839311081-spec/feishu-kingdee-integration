@@ -1,0 +1,21 @@
+{
+  "baseUrl": "https://ryhk.test.kdgalaxy.com",
+  "credentialsDirectory": "",
+  "clientId": "",
+  "username": "",
+  "accountId": "",
+  "billNumberPrefix": "FKSQ-",
+  "applyCause": "",
+  "organizations": {
+    "ryhk.test": {"id": "", "masterid": "", "number": "ryhk.test", "name": "", "simplename": ""}
+  },
+  "billType": {"id": "", "masterid": "", "number": "", "name": "", "simplename": ""},
+  "currency": {
+    "id": "", "masterid": "", "number": "", "name": "", "simplename": "",
+    "sign": "", "isshowsign": true, "priceprecision": 2, "amtprecision": 2
+  },
+  "payeeBindings": {
+    "bos_user": {"codeField": ""},
+    "bd_supplier": {"codeField": ""}
+  }
+}

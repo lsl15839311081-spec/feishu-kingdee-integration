@@ -52,6 +52,33 @@ public class EnterpriseApiClient {
         return kingdeeCall(path,kingdeeHeaders(),request);
     }
 
+    JsonNode paymentOpenApi(String operation, Object body) throws Exception {
+        if (!Set.of(RealPaymentKingdee.SAVE, RealPaymentKingdee.QUERY_NUMBER, RealPaymentKingdee.QUERY_SOURCE)
+                .contains(operation) || !pointsToKingdeeTestAccount()) {
+            throw new IllegalArgumentException("Invalid test payment API");
+        }
+        var builder = HttpRequest.newBuilder(URI.create(kingdee + "/kapi/v2/bo13/ap/ap_payapply/" + operation))
+                .timeout(Duration.ofSeconds(25)).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
+        kingdeeHeaders().forEach(builder::header);
+        var response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != 200 && response.statusCode() != 400 && response.statusCode() != 603) {
+            throw new IllegalStateException("Kingdee payment HTTP " + response.statusCode());
+        }
+        try {
+            var payload = json.readTree(response.body());
+            if (!(payload instanceof com.fasterxml.jackson.databind.node.ObjectNode object)) {
+                throw new IllegalStateException("Kingdee payment returned an invalid response");
+            }
+            if (response.statusCode() != 200) {
+                object.put("errorCode", Integer.toString(response.statusCode())).put("status", false);
+            }
+            return object;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
+            throw new IllegalStateException("Kingdee payment returned invalid JSON (HTTP " + response.statusCode() + ")");
+        }
+    }
+
     public JsonNode saveKingdee(String path,Object request,String idempotencyKey) throws Exception {
         if(idempotencyKey==null||idempotencyKey.isBlank())throw new IllegalArgumentException("Missing idempotency key");
         Map<String,String> headers=new HashMap<>(kingdeeHeaders());

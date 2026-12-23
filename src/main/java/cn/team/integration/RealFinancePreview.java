@@ -28,6 +28,10 @@ import org.springframework.core.io.ClassPathResource;
 @ConditionalOnProperty(name = {"integration.real-test.enabled", "integration.real-test.finance-preview"},
         havingValue = "true")
 class RealFinancePreview implements ApplicationRunner {
+    private static final String EXPENSE_API = "/v2/bo13/em/er_dailyreimbursbill/b_finance_test_bill_";
+    static final String EXPENSE_SAVE = EXPENSE_API + "save";
+    static final String EXPENSE_QUERY_SOURCE = EXPENSE_API + "query_trd";
+    private static final String EXPENSE_QUERY_NUMBER = EXPENSE_API + "query";
     private final EnterpriseApiClient api;
     private final FinanceService finance;
     private final ObjectMapper json;
@@ -52,7 +56,25 @@ class RealFinancePreview implements ApplicationRunner {
         if (!rules.isObject() || rules.isEmpty()) {
             throw new IllegalArgumentException("Configure finance-preview.json");
         }
-        JsonNode approval = api.readApproval(instanceId);
+        var approval = api.readApproval(instanceId);
+        String code = approval.path("approval_code").asText();
+        if (RealPaymentKingdee.TEST_APPROVAL_CODE.equals(code)
+                || "PAYMENT".equals(rules.path(code).path("type").asText())) {
+            var paymentRules = rules;
+            var paymentRule = paymentRules.path(code);
+            var document = preview(approval, paymentRules);
+            if (document.businessType() != Models.Business.PAYMENT) {
+                throw new IllegalArgumentException("Expected a payment approval rule");
+            }
+            var payment = new RealPaymentKingdee(api, json);
+            if (List.of("true").equals(args.getOptionValues("integration.real-test.finance-save-draft"))) {
+                payment.saveDraft(document, paymentRule);
+            } else {
+                LoggerFactory.getLogger(RealFinancePreview.class).info("Payment validation: {}",
+                        payment.check(document, paymentRule).get("state"));
+            }
+            return;
+        }
         var document = prepare(approval, rules);
         JsonNode rule = rules.path(approval.path("approval_code").asText());
         if (List.of("true").equals(args.getOptionValues("integration.real-test.finance-save-draft"))) {
@@ -117,7 +139,23 @@ class RealFinancePreview implements ApplicationRunner {
             if (!(configured instanceof ObjectNode overrides)) {
                 throw new IllegalArgumentException("Expected finance-preview.json to contain template rules");
             }
-            rules.setAll(overrides);
+            overrides.fields().forEachRemaining(entry -> {
+                JsonNode original = rules.path(entry.getKey());
+                if ("PAYMENT".equals(original.path("type").asText())
+                        && entry.getValue() instanceof ObjectNode override
+                        && "PAYMENT".equals(override.path("type").asText("PAYMENT"))) {
+                    var merged = ((ObjectNode) original).deepCopy();
+                    merged.setAll(override);
+                    for (String key : List.of("fields", "lineFields")) {
+                        if (override.path(key) instanceof ObjectNode controls) {
+                            merged.set(key, ((ObjectNode) original.path(key)).deepCopy().setAll(controls));
+                        }
+                    }
+                    rules.set(entry.getKey(), merged);
+                } else {
+                    rules.set(entry.getKey(), entry.getValue());
+                }
+            });
             if (api.pointsToKingdeeTestAccount()) {
                 addVerifiedExpenseQuery(rules);
             }
@@ -126,24 +164,31 @@ class RealFinancePreview implements ApplicationRunner {
     }
 
     private void addVerifiedExpenseQuery(ObjectNode rules) throws Exception {
-        var query = json.readTree("""
-                {"path":"/v2/bo13/em/er_dailyreimbursebill/b_finance_test_bill_query",
-                 "request":{"data":{"billno":""},"pageSize":10,"pageNo":1},
-                 "inputFields":{"billNumber":"/data/billno"},"completeExactQuery":true,
-                 "rowsPointer":"/data/rows","lastPagePointer":"/data/lastPage","totalCountPointer":"/data/totalCount",
-                 "sourcePointer":"/trdbizno","numberPointer":"/billno","statusPointer":"/billstatus",
-                 "amountPointer":"/reimburseamount"}
-                """);
+        var query = expenseQuery(EXPENSE_QUERY_SOURCE, "source", "trdbizno");
         for (String code : List.of("A03BA632-F22F-4788-A211-C75BCF8133CB",
                 "FAE9A4CA-15C3-4F93-8A7B-237BDFECE694")) {
             if (rules.path(code) instanceof ObjectNode rule
                     && (!rule.has("kingdeeReadback") || rule.path("kingdeeReadback").isObject())) {
                 var readback = rule.withObjectProperty("kingdeeReadback");
-                if (!readback.has("documents")) {
+                String path = readback.path("documents").path("path").asText();
+                if (!readback.has("documents") || path.endsWith("/b_finance_test_bill_query")) {
                     readback.set("documents", query);
+                }
+                if (rule.path("kingdeeDraft") instanceof ObjectNode draft) {
+                    draft.put("path", EXPENSE_SAVE).put("sourcePointer", "/data/trdbizno");
                 }
             }
         }
+    }
+
+    private ObjectNode expenseQuery(String path, String input, String parameter) {
+        var contract = json.createObjectNode().put("path", path).put("completeExactQuery", true)
+                .put("rowsPointer", "/data/rows").put("totalCountPointer", "/data/totalCount")
+                .put("sourcePointer", "/trdbizno").put("numberPointer", "/billno")
+                .put("statusPointer", "/billstatus").put("amountPointer", "/reimburseamount");
+        contract.putObject("request").put("pageSize", 10).put("pageNo", 1).putObject("data").put(parameter, "");
+        contract.putObject("inputFields").put(input, "/data/" + parameter);
+        return contract;
     }
 
     RealFinanceKingdeeDocuments.Result saveTestDraft(Models.DocumentRequest document, JsonNode rule) throws Exception {
@@ -152,29 +197,45 @@ class RealFinancePreview implements ApplicationRunner {
                 || !"MEETING_TRAINING".equals(document.fields().get("expenseType"))) {
             throw new IllegalStateException("Draft saving requires the configured meeting approval and Kingdee test account");
         }
-        var amount = new java.math.BigDecimal(document.fields().get("amount").toString());
-        if (amount.compareTo(java.math.BigDecimal.ONE) != 0
-                || !"CNY".equals(document.fields().get("currency"))
+        var amount = new BigDecimal(document.fields().get("amount").toString());
+        if (!"CNY".equals(document.fields().get("currency"))
                 || !rule.path("kingdeeReadback").has("expenseItems")
                 || document.lines().stream().anyMatch(line -> !(line.get("expenseItemCode") instanceof String code)
                     || code.isBlank())) {
-            throw new IllegalStateException("Draft saving requires the one-yuan test approval and verified expense items");
+            throw new IllegalStateException("Draft saving requires a CNY test approval and verified expense items");
         }
         if (config.path("draftStatus").asText().isBlank()) {
             throw new IllegalArgumentException("Missing verified Kingdee draft status");
         }
-        var payload = RealFinanceDraftPayload.build(document, config, json);
-        var result = new RealFinanceKingdeeDocuments(api, json).saveDraft(document.instanceId(), amount,
-                rule.path("kingdeeReadback").path("documents"), config, payload);
+        var lookup = rule.path("kingdeeReadback").path("documents");
+        boolean verifiedApi = EXPENSE_SAVE.equals(config.path("path").asText());
+        String source = expenseSource(document, lookup);
+        var payload = verifiedApi ? RealFinanceDraftPayload.expense(document, source, config, json)
+                : RealFinanceDraftPayload.build(document, config, json);
+        var documents = new RealFinanceKingdeeDocuments(api, json);
+        var result = documents.saveDraft(source, amount, lookup, config, payload);
         if (result.outcome() == RealFinanceKingdeeDocuments.Outcome.UNCONFIRMED) {
             throw new IllegalStateException("Kingdee draft result is unconfirmed; verify before retrying");
         }
-        if (!config.path("draftStatus").asText().equals(result.document().status())) {
+        var saved = result.document();
+        if (verifiedApi && result.outcome() == RealFinanceKingdeeDocuments.Outcome.VERIFIED_AFTER_SAVE) {
+            var byNumber = expenseQuery(EXPENSE_QUERY_NUMBER, "billNumber", "billno");
+            saved = documents.findByNumber(source, amount, byNumber, saved.number())
+                    .orElseThrow(() -> new IllegalStateException("Kingdee draft was not found by bill number"));
+        }
+        if (!config.path("draftStatus").asText().equals(saved.status())) {
             throw new IllegalStateException("Kingdee returned a status other than the configured draft status");
         }
         LoggerFactory.getLogger(RealFinancePreview.class).info("Finance test draft result: {}",
                 result.outcome());
         return result;
+    }
+
+    static String expenseSource(Models.DocumentRequest document, JsonNode lookup) {
+        if (EXPENSE_QUERY_SOURCE.equals(lookup.path("path").asText())) {
+            return document.fields().getOrDefault("approvalSerialNo", document.instanceId()).toString();
+        }
+        return document.instanceId();
     }
 
     static Models.DocumentRequest withRecognizedInvoices(Models.DocumentRequest document, Set<String> recognized) {
@@ -213,8 +274,9 @@ class RealFinancePreview implements ApplicationRunner {
         }
         if (config.has("documents")) {
             var amount = new java.math.BigDecimal(document.fields().get("amount").toString());
+            var lookup = config.path("documents");
             var existing = new RealFinanceKingdeeDocuments(api, json)
-                    .find(document.instanceId(), amount, config.path("documents"));
+                    .find(expenseSource(document, lookup), amount, lookup);
             LoggerFactory.getLogger(RealFinancePreview.class).info(
                     "Finance Kingdee document lookup passed: found={}", existing.isPresent());
         }
@@ -286,12 +348,16 @@ class RealFinancePreview implements ApplicationRunner {
             throw new IllegalArgumentException("Missing Feishu applicant");
         }
         JsonNode form = form(approval);
-        var fields = values(form, rule.path("fields"));
+        var fields = values(form, rule.path("fields"),
+                business == Models.Business.PAYMENT ? rule.path("fieldValuePointers") : null);
         if (business == Models.Business.EXPENSE) {
             fields.put("expenseType", type);
             if (rule.hasNonNull("currency")) {
                 fields.putIfAbsent("currency", rule.path("currency").asText());
             }
+        }
+        if (business == Models.Business.PAYMENT && rule.hasNonNull("currency")) {
+            fields.putIfAbsent("currency", rule.path("currency").asText());
         }
         JsonNode included = rule.path("includedTravelExtras");
         if (!included.isMissingNode()) {
@@ -303,7 +369,8 @@ class RealFinancePreview implements ApplicationRunner {
         }
         var lines = new ArrayList<Map<String, Object>>();
         for (JsonNode row : details) {
-            lines.add(values(row, rule.path("lineFields")));
+            lines.add(values(row, rule.path("lineFields"),
+                    business == Models.Business.PAYMENT ? rule.path("lineValuePointers") : null));
         }
         if (rule.path("deriveAmountFromLines").asBoolean(false) && !fields.containsKey("amount")) {
             BigDecimal total = BigDecimal.ZERO;
@@ -328,8 +395,15 @@ class RealFinancePreview implements ApplicationRunner {
             }
             fields.put("amount", total);
         }
-        return finance.mapDocument(new Models.Approval(instanceId, business,
+        var document = finance.mapDocument(new Models.Approval(instanceId, business,
                 Models.ApprovalStatus.APPROVED, applicant, fields));
+        String serial = approval.path("serial_number").asText("");
+        if (business == Models.Business.EXPENSE && !serial.isBlank()) {
+            var mapped = new LinkedHashMap<>(document.fields());
+            mapped.put("approvalSerialNo", serial);
+            return new Models.DocumentRequest(instanceId, business, mapped, document.target(), document.lines());
+        }
+        return document;
     }
 
     private JsonNode form(JsonNode approval) throws Exception {
@@ -358,13 +432,19 @@ class RealFinancePreview implements ApplicationRunner {
         return values;
     }
 
-    private Map<String, Object> values(JsonNode controls, JsonNode mapping) {
+    private Map<String, Object> values(JsonNode controls, JsonNode mapping, JsonNode valuePointers) {
         if (!mapping.isObject() || mapping.isEmpty()) {
             throw new IllegalArgumentException("Missing finance control mapping");
         }
         var fields = new LinkedHashMap<String, Object>();
         mapping.fields().forEachRemaining(field -> {
             JsonNode value = control(controls, field.getValue().asText());
+            if (valuePointers != null && valuePointers.has(field.getKey())) {
+                String pointer = valuePointers.path(field.getKey()).asText();
+                if (!pointer.startsWith("/") || (value = value.at(pointer)).isMissingNode() || value.isNull()) {
+                    throw new IllegalArgumentException("Missing configured payment value: " + field.getKey());
+                }
+            }
             Object normalized = json.convertValue(value, Object.class);
             if (("expenseDate".equals(field.getKey()) || "paymentDate".equals(field.getKey())) && value.isTextual() && value.asText().contains("T")) {
                 normalized = java.time.OffsetDateTime.parse(value.asText()).toLocalDate().toString();

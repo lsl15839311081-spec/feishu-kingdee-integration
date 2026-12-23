@@ -126,6 +126,7 @@ class CommonDeliveryApi {
 
     @GetMapping("/approvals/{instanceId}/finance-check")
     Map<String, String> checkFinance(@PathVariable String instanceId) throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
         var rules = dispatch.financeRules();
         var raw = api.readApproval(instanceId);
         var rule = rules.path(raw.path("approval_code").asText());
@@ -137,17 +138,19 @@ class CommonDeliveryApi {
         } catch (IllegalArgumentException invalidMapping) {
             return Map.of("state", "INVALID_FIELDS");
         }
+        if (document.businessType() == Models.Business.PAYMENT) {
+            return new RealPaymentKingdee(api, json).check(document, rule);
+        }
         if (!api.pointsToKingdeeTestAccount()) {
-            return Map.of("state", document.businessType() == Models.Business.PAYMENT
-                    ? "PAYMENT_FIELDS_MAPPED" : "KINGDEE_TEST_ACCOUNT_REQUIRED");
+            return Map.of("state", "KINGDEE_TEST_ACCOUNT_REQUIRED");
         }
         if (!lookup.isObject()) {
-            return Map.of("state", document.businessType() == Models.Business.PAYMENT
-                    ? "PAYMENT_FIELDS_MAPPED" : "PENDING");
+            return Map.of("state", "PENDING");
         }
         var amount = new BigDecimal(document.fields().get("amount").toString());
         try {
-            return new RealFinanceKingdeeDocuments(api, new com.fasterxml.jackson.databind.ObjectMapper()).find(document.instanceId(), amount, lookup)
+            return new RealFinanceKingdeeDocuments(api, json)
+                    .find(RealFinancePreview.expenseSource(document, lookup), amount, lookup)
                     .map(match -> Map.of("state", "MATCHED", "documentNo", match.number()))
                     .orElseGet(() -> Map.of("state", "NO_DOCUMENT"));
         } catch (RealFinanceKingdeeDocuments.AmountMismatch mismatch) {
