@@ -117,4 +117,16 @@ class PurchaseStockOutboundTest {
         assertEquals("SKIPPED",f.db().queryForObject("SELECT status FROM sync_task WHERE task_key=?",
                 String.class,PurchaseStockOutbound.TASK_KEY_PREFIX+id));
     }
+
+    @Test void insufficientStockDoesNotCreateOrAuditAnOtherOutbound() throws Exception {
+        var f=fixture("是");
+        when(f.api().queryKingdee(eq(PurchaseStockOutbound.QUERY_PATH),any())).thenReturn(response());
+        when(f.queries().available(any())).thenReturn(Map.of("availableQuantity",new BigDecimal("2")));
+
+        var result=f.outbound().manual(id);
+
+        assertEquals("FAILED",result.get("stage"));
+        assertTrue(String.valueOf(result.get("error")).contains("库存不足"));
+        verify(f.api(),never()).saveKingdee(anyString(),any(),anyString());
+    }
 }

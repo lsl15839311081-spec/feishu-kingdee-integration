@@ -6,6 +6,7 @@ import cn.team.integration.business.supply.RealSupplyQueryAdapter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.*;
@@ -115,7 +116,9 @@ class PurchaseStockOutbound {
             String billno=billNo(id);
             JsonNode row=find(billno);
             if(row==null) {
-                details.put("stockBefore",stockSnapshot(org,outboundLines));
+                List<Map<String,Object>> stockBefore=stockSnapshot(org,outboundLines);
+                ensureSufficientStock(stockBefore);
+                details.put("stockBefore",stockBefore);
                 Map<String,Object> header=new LinkedHashMap<>();
                 header.put("org_number",org);
                 header.put("billno",billno);
@@ -188,19 +191,43 @@ class PurchaseStockOutbound {
         return document;
     }
     private List<Map<String,Object>> stockSnapshot(String org,List<Map<String,Object>> lines) {
-        List<Map<String,Object>> result=new ArrayList<>();
+        Map<String,Map<String,Object>> grouped=new LinkedHashMap<>();
         for(Map<String,Object> line:lines) {
-            Map<String,Object> snapshot=new LinkedHashMap<>();
-            snapshot.put("material",line.get("material_number"));
-            snapshot.put("unit",line.get("unit_number"));
+            String material=Objects.toString(line.get("material_number"),"");
+            String unit=Objects.toString(line.get("unit_number"),"");
+            String key=material+"\u0000"+unit;
+            Map<String,Object> snapshot=grouped.computeIfAbsent(key,ignored->{
+                Map<String,Object> entry=new LinkedHashMap<>();
+                entry.put("material",material);
+                entry.put("unit",unit);
+                entry.put("required",BigDecimal.ZERO);
+                return entry;
+            });
+            BigDecimal quantity=line.get("qty") instanceof BigDecimal value?value
+                    :new BigDecimal(Objects.toString(line.get("qty"),"0"));
+            snapshot.put("required",((BigDecimal)snapshot.get("required")).add(quantity));
+        }
+        for(Map<String,Object> snapshot:grouped.values()) {
             try {
                 Map<String,Object> stock=queries.available(new RealSupplyQueryAdapter.StockQuery(org,warehouse,
-                        String.valueOf(line.get("material_number")),String.valueOf(line.get("unit_number"))));
+                        Objects.toString(snapshot.get("material")),Objects.toString(snapshot.get("unit"))));
                 snapshot.put("availableQuantity",stock.get("availableQuantity"));
             } catch(Exception ex) { snapshot.put("error",ex.getClass().getSimpleName()); }
-            result.add(snapshot);
         }
-        return result;
+        return new ArrayList<>(grouped.values());
+    }
+
+    private static void ensureSufficientStock(List<Map<String,Object>> stock) {
+        for(Map<String,Object> snapshot:stock) {
+            if(snapshot.containsKey("error"))
+                throw new IllegalStateException("库存查询失败，停止生成其他出库单");
+            Object available=snapshot.get("availableQuantity");
+            if(!(available instanceof BigDecimal quantity))
+                throw new IllegalStateException("金蝶未返回可用量，停止生成其他出库单");
+            BigDecimal required=(BigDecimal)snapshot.get("required");
+            if(quantity.compareTo(required)<0)
+                throw new IllegalStateException("库存不足："+snapshot.get("material")+" 可用 "+quantity+"，需要 "+required);
+        }
     }
     private static String message(Exception ex) {
         String text=ex.getMessage();
