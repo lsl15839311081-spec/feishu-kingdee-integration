@@ -99,7 +99,7 @@ class RealAssetClearanceDocumentsTest {
                 {"status":true,"errorCode":"0","data":{"totalCount":1,"rows":[
                   {"id":"7614287701202630981","billno":"FSBILL","billstatus":"A"}]}}
                 """);
-        when(api.queryKingdee(RealAssetClearanceDocuments.QUERY_PATH, Map.of("billno", "FSBILL")))
+        when(api.queryKingdee(RealAssetClearanceDocuments.QUERY_PATH, RealAssetClearanceDocuments.queryRequest("FSBILL")))
                 .thenReturn(response);
         var found = new RealAssetClearanceDocuments(api, json).find("FSBILL");
         assertThat(found.billNo()).isEqualTo("FSBILL");
@@ -116,14 +116,15 @@ class RealAssetClearanceDocumentsTest {
                 {"status":true,"errorCode":"0","data":{"totalCount":1,"rows":[
                   {"id":"7614287701202630981","billno":"FSBILL","billstatus":"A"}]}}
                 """);
-        when(api.queryKingdee(RealAssetClearanceDocuments.QUERY_PATH, Map.of("billno", "FSBILL")))
+        when(api.queryKingdee(RealAssetClearanceDocuments.QUERY_PATH, RealAssetClearanceDocuments.queryRequest("FSBILL")))
                 .thenReturn(empty, found);
         when(api.saveKingdee(eq(RealAssetClearanceDocuments.SAVE_PATH), any(), eq("ASSET_CLEARANCE:" + INSTANCE)))
                 .thenReturn(json.readTree("{\"status\":true,\"errorCode\":\"0\"}"));
         var confirmed = new RealAssetClearanceDocuments(api, json).saveAndReadback(INSTANCE,
                 Map.of("billno", "FSBILL"));
         assertThat(confirmed.status()).isEqualTo("A");
-        verify(api).saveKingdee(eq(RealAssetClearanceDocuments.SAVE_PATH), any(), eq("ASSET_CLEARANCE:" + INSTANCE));
+        verify(api).saveKingdee(eq(RealAssetClearanceDocuments.SAVE_PATH),
+                eq(Map.of("data", Map.of("billno", "FSBILL"))), eq("ASSET_CLEARANCE:" + INSTANCE));
     }
 
     @Test
@@ -132,7 +133,7 @@ class RealAssetClearanceDocumentsTest {
                 {"status":true,"errorCode":"0","data":{"totalCount":1,"rows":[
                   {"id":"7614287701202630981","billno":"FSBILL","billstatus":"A"}]}}
                 """);
-        when(api.queryKingdee(RealAssetClearanceDocuments.QUERY_PATH, Map.of("billno", "FSBILL")))
+        when(api.queryKingdee(RealAssetClearanceDocuments.QUERY_PATH, RealAssetClearanceDocuments.queryRequest("FSBILL")))
                 .thenReturn(found);
         var existing = new RealAssetClearanceDocuments(api, json).saveAndReadback(INSTANCE,
                 Map.of("billno", "FSBILL"));
@@ -149,7 +150,7 @@ class RealAssetClearanceDocumentsTest {
                 {"status":true,"errorCode":"0","data":{"totalCount":1,"rows":[
                   {"id":"7614287701202630981","billno":"FSBILL","billstatus":"C"}]}}
                 """);
-        when(api.queryKingdee(RealAssetClearanceDocuments.QUERY_PATH, Map.of("billno", "FSBILL")))
+        when(api.queryKingdee(RealAssetClearanceDocuments.QUERY_PATH, RealAssetClearanceDocuments.queryRequest("FSBILL")))
                 .thenReturn(empty, approved);
         when(api.saveKingdee(eq(RealAssetClearanceDocuments.SAVE_PATH), any(), eq("ASSET_CLEARANCE:" + INSTANCE)))
                 .thenReturn(json.readTree("{\"status\":true,\"errorCode\":\"0\"}"));
@@ -159,11 +160,21 @@ class RealAssetClearanceDocumentsTest {
 
     @Test
     void rejectsIncompleteQueryResultBeforeWriting() throws Exception {
-        when(api.queryKingdee(RealAssetClearanceDocuments.QUERY_PATH, Map.of("billno", "FSBILL")))
+        when(api.queryKingdee(RealAssetClearanceDocuments.QUERY_PATH, RealAssetClearanceDocuments.queryRequest("FSBILL")))
                 .thenReturn(json.readTree("""
                         {"status":true,"errorCode":"0","data":{"totalCount":1,"rows":[]}}
                         """));
         assertThatThrownBy(() -> new RealAssetClearanceDocuments(api, json).find("FSBILL"))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void usesTheVerifiedZeroCodeApiEnvelopes() {
+        assertThat(RealAssetClearanceDocuments.queryRequest("FSBILL"))
+                .containsEntry("pageNo", 1)
+                .containsEntry("pageSize", 20)
+                .containsEntry("data", Map.of("billno", "FSBILL"));
+        assertThat(RealAssetClearanceDocuments.saveRequest(Map.of("billno", "FSBILL")))
+                .containsEntry("data", Map.of("billno", "FSBILL"));
     }
 }

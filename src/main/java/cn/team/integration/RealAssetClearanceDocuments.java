@@ -109,10 +109,26 @@ final class RealAssetClearanceDocuments {
         return normalized.scale() <= 0 ? normalized.toBigIntegerExact() : normalized;
     }
 
+    static Map<String, Object> queryRequest(String billNo) {
+        if (billNo == null || billNo.isBlank()) throw new IllegalArgumentException("cleanup billno is required");
+        Map<String, Object> filter = new LinkedHashMap<>();
+        filter.put("billno", billNo);
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("pageNo", 1);
+        request.put("pageSize", 20);
+        request.put("data", filter);
+        return request;
+    }
+
+    static Map<String, Object> saveRequest(Map<String, Object> data) {
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("data", data);
+        return request;
+    }
+
     /** Returns the single exact billno match, or null when the cleanup application does not exist. */
     Document find(String billNo) throws Exception {
-        if (billNo == null || billNo.isBlank()) throw new IllegalArgumentException("cleanup billno is required");
-        JsonNode response = api.queryKingdee(QUERY_PATH, Map.of("billno", billNo));
+        JsonNode response = api.queryKingdee(QUERY_PATH, queryRequest(billNo));
         JsonNode data = response.path("data");
         JsonNode rows;
         if (data.isArray()) {
@@ -147,7 +163,7 @@ final class RealAssetClearanceDocuments {
         if (existing != null) return existing;
         Exception writeError = null;
         try {
-            api.saveKingdee(SAVE_PATH, request, "ASSET_CLEARANCE:" + source);
+            api.saveKingdee(SAVE_PATH, saveRequest(request), "ASSET_CLEARANCE:" + source);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw interrupted;
