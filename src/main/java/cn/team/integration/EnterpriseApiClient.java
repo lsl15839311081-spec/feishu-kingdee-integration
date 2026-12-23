@@ -55,20 +55,15 @@ public class EnterpriseApiClient {
     public JsonNode saveKingdee(String path,Object request,String idempotencyKey) throws Exception {
         if(idempotencyKey==null||idempotencyKey.isBlank())throw new IllegalArgumentException("Missing idempotency key");
         Map<String,String> headers=new HashMap<>(kingdeeHeaders());
-        headers.put("Idempotency-Key",safeIdempotencyKey(idempotencyKey));
+        // Kingdee rejects a reused Idempotency-Key with 604 instead of replaying the result.
+        // Duplicate documents are prevented by the callers' lookup and deterministic bill numbers.
+        headers.put("Idempotency-Key",freshRequestId());
         return kingdeeCall(path,headers,request);
     }
 
-    /** Kingdee accepts Idempotency-Key lengths from 1 to 48. Keep long business keys stable. */
-    static String safeIdempotencyKey(String idempotencyKey) {
-        if(idempotencyKey.length()<=48) return idempotencyKey;
-        try {
-            byte[] digest=java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(idempotencyKey.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            return java.util.HexFormat.of().formatHex(digest).substring(0,32);
-        } catch(java.security.NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException("SHA-256 unavailable",impossible);
-        }
+    /** A fresh request ID per HTTP attempt; Kingdee accepts 1-48 characters. */
+    static String freshRequestId() {
+        return UUID.randomUUID().toString();
     }
 
     JsonNode kingdeeCall(String path,Map<String,String> headers,Object body) throws Exception {
@@ -270,7 +265,7 @@ public class EnterpriseApiClient {
 
     JsonNode createPurchase(Map<String,String> headers,String key,Map<String,Object> request) throws Exception {
         Map<String,String> withKey=new HashMap<>(headers);
-        withKey.put("Idempotency-Key",safeIdempotencyKey(key));
+        withKey.put("Idempotency-Key",freshRequestId());
         return post(kingdee+"/kapi/v2/pm/pm_purapplybill/add",Map.of("data",List.of(request)),withKey);
     }
     private String secret(String name) throws Exception {return Files.readString(credentials.resolve(name)).strip();}
