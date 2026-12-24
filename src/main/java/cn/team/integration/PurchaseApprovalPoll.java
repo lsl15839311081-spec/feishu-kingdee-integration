@@ -24,10 +24,12 @@ class PurchaseApprovalPoll {
     private final RealKingdeeDocuments documents;
     private final FoundationMappings foundation;
     private final SupplyRealQueries queries;
+    private final PurchaseMaterials materials;
 
-    PurchaseApprovalPoll(EnterpriseApiClient api,JdbcTemplate db,ObjectMapper json,FeishuProcurementAdapter adapter, RealKingdeeDocuments documents, FoundationMappings foundation, SupplyRealQueries queries,
+    PurchaseApprovalPoll(EnterpriseApiClient api,JdbcTemplate db,ObjectMapper json,FeishuProcurementAdapter adapter, RealKingdeeDocuments documents, FoundationMappings foundation, SupplyRealQueries queries, PurchaseMaterials materials,
             @Value("${integration.real-test.purchase-template:D5E955E3-2E7A-4202-8963-C352F45AE7F5}") String template) {
-        this.api=api;this.db=db;this.json=json;this.adapter=adapter;this.template=template;this.documents=documents;this.foundation=foundation;this.queries=queries;
+        this.api=api;this.db=db;this.json=json;this.adapter=adapter;this.template=template;this.documents=documents;
+        this.foundation=foundation;this.queries=queries;this.materials=materials;
     }
 
 
@@ -83,6 +85,9 @@ class PurchaseApprovalPoll {
             boolean autoMatched=false;
             if(!rule.isObject()) {
                 rule=autoRule(source);
+                if(rule==null&&!PurchaseStockOutbound.involvesWarehouse(source)) {
+                    rule=autoRuleWithNewMaterials(source,approval,id);
+                }
                 autoMatched=rule!=null;
             }
             if(rule==null||!rule.isObject()) { finish(task,attempt,"NEEDS_MAPPING","需配置该审批的组织及物料映射",null); return; }
@@ -176,6 +181,67 @@ class PurchaseApprovalPoll {
         rule.set("materials",json.valueToTree(materials));
         rule.put("testOnly",true);
         rule.put("autoMatchedByCode",true);
+        return rule;
+    }
+
+    /**
+     * Only the non-warehouse purchase flow may add a material that has no
+     * source code.  The material gets a deterministic code and is explicitly
+     * bound to the approval line in autoMaterials; existing non-blank codes
+     * still require an exact catalogue match and are never guessed.
+     */
+    private JsonNode autoRuleWithNewMaterials(Models.Approval source,JsonNode approval,String id) throws Exception {
+        Object value=source.fields().get("items");
+        if(!(value instanceof List<?> items)||items.isEmpty()) return null;
+        boolean missing=false;
+        for(Object row:items) {
+            if(!(row instanceof Map<?,?> values)) return null;
+            if(Objects.toString(values.get("materialCode"),"").trim().isEmpty()) missing=true;
+        }
+        if(!missing) return null;
+        var mapped=foundation.resolveApproval(approval.path("user_id").asText(),approval.path("open_id").asText(),
+                "",approval.path("department_id").asText());
+        String organization=mapped.organizationCode().trim();
+        if(organization.isEmpty()) throw new IllegalArgumentException("缺少组织映射，无法自动创建物料");
+        Map<String,Map<String,String>> existing=new LinkedHashMap<>();
+        for(Object row:items) {
+            if(!(row instanceof Map<?,?> values)) return null;
+            String original=Objects.toString(values.get("materialCode"),"").trim();
+            if(original.isEmpty()) continue;
+            List<Map<String,Object>> matches=db.queryForList("""
+                SELECT organization_code,material_code,unit_code FROM integration_material_catalog
+                WHERE active=TRUE AND unit_code<>'' AND organization_code=? AND material_code=?
+                """,organization,original);
+            if(matches.size()!=1) return null;
+            Map<String,Object> material=matches.getFirst();
+            String org=Objects.toString(material.get("organization_code"),"").trim();
+            String code=Objects.toString(material.get("material_code"),"").trim();
+            String unit=Objects.toString(material.get("unit_code"),"").trim();
+            if(org.isEmpty()||code.isEmpty()||unit.isEmpty()||!original.equals(code)) return null;
+            existing.put(original,Map.of("code",code,"unit",unit));
+        }
+        List<Map<String,Object>> auto=new ArrayList<>();
+        for(int index=0;index<items.size();index++) {
+            Map<?,?> values=(Map<?,?>)items.get(index);
+            if(!Objects.toString(values.get("materialCode"),"").trim().isEmpty()) continue;
+            String name=Objects.toString(values.get("materialName"),"").trim();
+            String specification=Objects.toString(values.get("specification"),"").trim();
+            var created=materials.create(organization,id,index+1,name,specification);
+            Map<String,Object> line=new LinkedHashMap<>();
+            line.put("line",index);
+            line.put("code",created.code());
+            line.put("unit",created.unit());
+            line.put("name",name);
+            line.put("specification",specification);
+            auto.add(line);
+        }
+        if(auto.isEmpty()) return null;
+        var rule=json.createObjectNode();
+        rule.put("organization",organization);
+        rule.set("materials",json.valueToTree(existing));
+        rule.set("autoMaterials",json.valueToTree(auto));
+        rule.put("autoCreatedMaterials",true);
+        rule.put("testOnly",true);
         return rule;
     }
 
