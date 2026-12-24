@@ -32,14 +32,15 @@ class PurchaseStockOutbound {
     private final ObjectMapper json;
     private final FeishuProcurementAdapter adapter;
     private final SupplyRealQueries queries;
+    private final FoundationMappings foundation;
     private final boolean enabled;
     private final String warehouse;
 
     PurchaseStockOutbound(EnterpriseApiClient api,JdbcTemplate db,ObjectMapper json,
-            FeishuProcurementAdapter adapter,SupplyRealQueries queries,
+            FeishuProcurementAdapter adapter,SupplyRealQueries queries,FoundationMappings foundation,
             @Value("${integration.real-test.purchase-outbound-enabled:true}") boolean enabled,
             @Value("${integration.real-test.purchase-outbound-warehouse:CK-001}") String warehouse) {
-        this.api=api;this.db=db;this.json=json;this.adapter=adapter;this.queries=queries;this.enabled=enabled;
+        this.api=api;this.db=db;this.json=json;this.adapter=adapter;this.queries=queries;this.foundation=foundation;this.enabled=enabled;
         this.warehouse=warehouse==null||warehouse.isBlank()?"CK-001":warehouse.trim();
     }
 
@@ -112,6 +113,10 @@ class PurchaseStockOutbound {
                 out.put("warehouse_number",warehouse);
                 out.put("outinvtype_number","110");
                 out.put("outinvstatus_number","110");
+                out.put("outownertype","bos_org");
+                out.put("outowner_number",org);
+                out.put("outkeepertype","bos_org");
+                out.put("outkeeper_number",org);
                 outboundLines.add(out);
             }
             if(outboundLines.isEmpty()) throw new IllegalArgumentException("无领料出库明细");
@@ -122,8 +127,14 @@ class PurchaseStockOutbound {
                 List<Map<String,Object>> stockBefore=stockSnapshot(org,outboundLines);
                 ensureSufficientStock(stockBefore);
                 details.put("stockBefore",stockBefore);
+                var mapped=foundation.resolveApproval(approval.path("user_id").asText(),
+                        approval.path("open_id").asText(),org,approval.path("department_id").asText());
+                String department=mapped.departmentCode();
+                if(department==null||department.isBlank()) throw new IllegalArgumentException("缺少领用部门映射");
+                details.put("department",department);
                 Map<String,Object> header=new LinkedHashMap<>();
                 header.put("org_number",org);
+                header.put("bizdept_number",department);
                 header.put("billno",billno);
                 header.put("billtype_number","im_OtherOutBill_STD_BT_S");
                 header.put("biztype_number","355");

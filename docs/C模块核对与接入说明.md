@@ -101,7 +101,7 @@
 
 - 飞书采购审批的「是否涉及仓库」决定库存方向：**是**表示从仓库现有库存领用，生成采购申请单后还要自动生成金蝶**其他出库单**并审核，库存减少；**否**表示需要对外采购，只生成采购申请单，库存不变，等实际到货后再走采购入库。
 - 已确认使用金蝶库存管理中的「其他出库单」，不使用「生产领料单」，也不经过采购订单。系统标准接口为 `POST /v2/im/im_otheroutbill/batchAdd`（批量新增）、`POST /v2/im/im_otheroutbill/billbatchAudit`（批量审核）和 `POST /v2/im/im_otheroutbill/query`（详情查询）；金蝶文档中没有其他出库单批量提交接口。标准 `batchAdd` 属于系统开发商 kingdee，当前账号不能修改其操作参数；因此在测试账套复制并发布当前开发商的自定义 API `batchAddAuto`（`POST /v2/bo13/im/im_otheroutbill/batchAddAuto`），在操作参数中配置 `forcedSubmit=submit`，平台新增调用改用该地址，新增后自动提交，再由平台调用 `billbatchAudit` 审核。
-- 出库单仓库固定为 `CK-001`，可通过 `integration.real-test.purchase-outbound-warehouse` 修改；组织使用采购申请单关联的金蝶组织；明细使用采购审批物料映射后的金蝶物料、单位和数量。生成前先查询金蝶可用量，库存不足或库存查询失败时不新建出库单、不审核。明细显式填写 `outinvtype_number=110`（普通）和 `outinvstatus_number=110`（可用）；测试账套要求这两个字段不能为空。
+- 出库单仓库固定为 `CK-001`，可通过 `integration.real-test.purchase-outbound-warehouse` 修改；组织使用采购申请单关联的金蝶组织；明细使用采购审批物料映射后的金蝶物料、单位和数量。生成前先查询金蝶可用量，库存不足或库存查询失败时不新建出库单、不审核。明细显式填写 `outinvtype_number=110`（普通）和 `outinvstatus_number=110`（可用）；测试账套要求这两个字段不能为空。提交校验还要求领用部门或客户不能为空，表头通过基础资料映射写入审批对应领用部门 `bizdept_number`（本审批为 `Org-00003`）；每条明细写入 `outownertype=bos_org`、`outowner_number=<库存组织>`、`outkeepertype=bos_org`、`outkeeper_number=<库存组织>`，以满足库存事务 355 的出库货主/保管者校验。
 - 新增后台任务 `REAL_PURCHASE_OUTBOUND`，任务键为 `REAL_PURCHASE_OUTBOUND:<飞书实例ID>`。新审批：采购申请单生成成功后，如果是「涉及仓库=是」就自动排队创建并审核其他出库单；历史已建采购申请单的审批在采购审批轮询时也会被扫描，满足审批已通过、涉及仓库=是且未建出库单时自动补排任务。页面「生成领料出库单」按钮保留用于手动重试。出库单采用确定性单号 `FKCK-` 加实例 ID 前 16 位，先查单后新增，避免重复建单。
 - 新入口：`POST /api/delivery/catalog/approvals/{飞书实例ID}/outbound`。页面审批列表会显示其他出库单号和出库状态；自动任务由后台定时处理，按钮用于立即重试。
 - 金蝶要求 `Idempotency-Key` 长度范围为 1 至 48；同一键在防重时间窗内重复使用会被金蝶以 604 拒绝。统一传输层现在每次 HTTP 写请求生成新的 36 位 UUID，不复用旧键。重复单据由业务层先查单、确定性单号或来源字段防重，不依赖 Idempotency-Key。此前自动出库先后出现的 603（幂等键过长）和 604（重复请求）均由此调整处理。
