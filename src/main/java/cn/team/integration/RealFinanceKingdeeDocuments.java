@@ -14,7 +14,7 @@ import java.util.Optional;
 final class RealFinanceKingdeeDocuments {
     enum Outcome { ALREADY_PRESENT, VERIFIED_AFTER_SAVE, UNCONFIRMED }
     record Document(String number, String status) {}
-    record Result(Outcome outcome, Document document) {}
+    record Result(Outcome outcome, Document document, String errorType) {}
 
     static final class AmountMismatch extends IllegalStateException {
         AmountMismatch() {
@@ -96,8 +96,13 @@ final class RealFinanceKingdeeDocuments {
                      ObjectNode payload) throws Exception {
         var existing = find(source, amount, lookup);
         if (existing.isPresent()) {
-            return new Result(Outcome.ALREADY_PRESENT, existing.get());
+            return new Result(Outcome.ALREADY_PRESENT, existing.get(), null);
         }
+        return saveDraft(source, amount, lookup, save, payload, false);
+    }
+
+    Result saveDraft(String source, BigDecimal amount, JsonNode lookup, JsonNode save,
+                     ObjectNode payload, boolean reportSaveFailure) throws Exception {
         String path = save.path("path").asText();
         if (!save.path("uniqueSourceConfirmed").asBoolean(false)
                 || !save.path("draftOnlyConfirmed").asBoolean(false)
@@ -107,15 +112,23 @@ final class RealFinanceKingdeeDocuments {
                     && !billNumberForSource(source).equals(payload.at(pointer(save.path("headerFields"), "billNumber")).asText())) {
             throw new IllegalArgumentException("Verified draft save contract and matching source required");
         }
+        String errorType = null;
         try {
-            Document confirmed = new RealKingdeeDocuments(api).writeAndReadback(path, payload, "FINANCE:" + source,
-                    () -> find(source, amount, lookup).orElse(null));
-            return confirmed == null ? new Result(Outcome.UNCONFIRMED, null)
-                    : new Result(Outcome.VERIFIED_AFTER_SAVE, confirmed);
+            // importType=overridenew with trdbizno as the candidate key updates an existing draft.
+            // Sending changed Feishu data for that source would overwrite the Kingdee document.
+            api.saveKingdee(path, payload, "FINANCE:" + source);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            return new Result(Outcome.UNCONFIRMED, null);
+            return new Result(Outcome.UNCONFIRMED, null, interrupted.getClass().getSimpleName());
+        } catch (Exception uncertain) {
+            // A failed response can follow a successful write. Reconcile before permitting another attempt.
+            errorType = uncertain.getClass().getSimpleName();
         }
+        var verified = find(source, amount, lookup);
+        if (verified.isPresent() && (!reportSaveFailure || errorType == null)) {
+            return new Result(Outcome.VERIFIED_AFTER_SAVE, verified.get(), null);
+        }
+        return new Result(Outcome.UNCONFIRMED, null, errorType);
     }
 
     static String billNumberForSource(String source) {

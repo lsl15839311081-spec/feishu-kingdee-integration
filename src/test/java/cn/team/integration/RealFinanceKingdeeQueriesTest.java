@@ -56,26 +56,13 @@ class RealFinanceKingdeeQueriesTest {
     }
 
     @Test
-    void carriesVerifiedExpenseCodeIntoTheMeetingDetail() throws Exception {
+    void carriesStaticExpenseCodeIntoTheMeetingDetail() throws Exception {
         var json = new ObjectMapper();
         var api = mock(EnterpriseApiClient.class);
         var preview = new RealFinancePreview(api, null, json, "TEST-APPROVAL");
         var contract = json.readTree("""
-                {"expenseItems":{"path":"/v2/test/expense/query","request":{"data":{"number":""}},
-                "inputFields":{"code":"/data/number"},"rowsPointer":"/data/rows",
-                "codePointer":"/number","completeExactQuery":true,
-                "sourceNameToCode":{"其它":"TEST-OTHER"}}}
+                {"expenseItems":{"sourceNameToCode":{"其它":"TEST-OTHER"}}}
                 """);
-        var request = json.readTree("""
-                {"data":{"number":"TEST-OTHER"}}
-                """);
-        when(api.queryKingdee("/v2/test/expense/query", request)).thenReturn(
-                json.readTree("""
-                        {"data":{"rows":[{"name":"其他","number":"TEST-OTHER"}]}}
-                        """),
-                json.readTree("""
-                        {"data":{"rows":[]}}
-                        """));
         var originalLine = java.util.Map.<String, Object>of("expenseCategory", "其它", "amount", 1);
         var document = new Models.DocumentRequest("TEST-APPROVAL", Models.Business.EXPENSE,
                 java.util.Map.of("expenseType", "MEETING_TRAINING"), null, java.util.List.of(originalLine));
@@ -83,6 +70,6 @@ class RealFinanceKingdeeQueriesTest {
         assertEquals("TEST-OTHER", resolved.lines().getFirst().get("expenseItemCode"));
         assertEquals("其它", resolved.lines().getFirst().get("expenseCategory"));
         org.junit.jupiter.api.Assertions.assertFalse(originalLine.containsKey("expenseItemCode"));
-        assertThrows(IllegalStateException.class, () -> preview.verifyKingdeeLookups(document, contract));
+        org.mockito.Mockito.verifyNoInteractions(api);
     }
 }

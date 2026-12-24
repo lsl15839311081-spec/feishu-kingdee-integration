@@ -1,7 +1,6 @@
 package cn.team.integration;
 
 import java.util.*;
-import java.math.BigDecimal;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -126,6 +125,11 @@ class CommonDeliveryApi {
     }
     @PostMapping("/approvals/refresh") List<Map<String,Object>> capture() throws Exception{return capture.refresh();}
 
+    @PostMapping("/approvals/{instanceId}/finance-check")
+    Map<String, String> pushFinance(@PathVariable String instanceId) throws Exception {
+        return capture.pushExpense(instanceId).response();
+    }
+
     @GetMapping("/approvals/{instanceId}/finance-check")
     Map<String, String> checkFinance(@PathVariable String instanceId) throws Exception {
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -133,7 +137,6 @@ class CommonDeliveryApi {
         var raw = api.readApproval(instanceId);
         var rule = rules.path(raw.path("approval_code").asText());
         if (rule.isMissingNode()) return Map.of("state", "MAPPING_PENDING");
-        var lookup = rule.path("kingdeeReadback").path("documents");
         Models.DocumentRequest document;
         try {
             document = dispatch.financeDocument(raw, rules);
@@ -143,20 +146,7 @@ class CommonDeliveryApi {
         if (document.businessType() == Models.Business.PAYMENT) {
             return new RealPaymentKingdee(api, json).check(document, rule);
         }
-        if (!api.pointsToKingdeeTestAccount()) {
-            return Map.of("state", "KINGDEE_TEST_ACCOUNT_REQUIRED");
-        }
-        if (!lookup.isObject()) {
-            return Map.of("state", "PENDING");
-        }
-        var amount = new BigDecimal(document.fields().get("amount").toString());
-        try {
-            return new RealFinanceKingdeeDocuments(api, json)
-                    .find(RealFinancePreview.expenseSource(document, lookup), amount, lookup)
-                    .map(match -> Map.of("state", "MATCHED", "documentNo", match.number()))
-                    .orElseGet(() -> Map.of("state", "NO_DOCUMENT"));
-        } catch (RealFinanceKingdeeDocuments.AmountMismatch mismatch) {
-            return Map.of("state", "AMOUNT_MISMATCH");
-        }
+        return new RealFinancePreview(api, null, json, instanceId)
+                .checkExpense(document, rule, false, () -> null).response();
     }
 }

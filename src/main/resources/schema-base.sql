@@ -175,3 +175,17 @@ CREATE TABLE IF NOT EXISTS foundation_directory (
     payload LONGTEXT NOT NULL,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS invoice_registry (
+    invoice_number VARCHAR(20) PRIMARY KEY,
+    instance_id VARCHAR(128) NOT NULL,
+    approval_code VARCHAR(128) NOT NULL,
+    registered_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    status VARCHAR(32) NOT NULL
+);
+CREATE TABLE IF NOT EXISTS finance_push_status (
+    instance_id VARCHAR(128) PRIMARY KEY,
+    push_state VARCHAR(32) NOT NULL,
+    document_no VARCHAR(128),
+    error_type VARCHAR(128)
+);

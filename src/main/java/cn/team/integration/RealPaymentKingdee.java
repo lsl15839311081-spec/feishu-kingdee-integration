@@ -75,8 +75,8 @@ final class RealPaymentKingdee {
     void saveDraft(Models.DocumentRequest document, JsonNode rule) throws Exception {
         if (document.businessType() != Models.Business.PAYMENT
                 || document.lines().size() != 1
-                || !document.instanceId().equals(rule.path("kingdeeDraft").path("allowedInstance").asText())) {
-            throw new IllegalArgumentException("An allowed, single-line test payment is required");
+                || !rule.path("kingdeeDraft").isObject()) {
+            throw new IllegalArgumentException("A configured, single-line test payment is required");
         }
         var line = document.lines().getFirst();
         var payment = new Payment(document.instanceId(), amount(document),
