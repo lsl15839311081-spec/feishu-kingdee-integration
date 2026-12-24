@@ -28,14 +28,16 @@ class RealFinancePreviewTest {
         org.mockito.Mockito.when(api.pointsToKingdeeTestAccount()).thenReturn(true);
 
         var rules = new RealFinancePreview(api, null, json, "INSTANCE").rules();
+        var defaults = json.readTree(java.nio.file.Path.of("examples/finance-preview.example.json").toFile());
+        String expenseCodes = "/kingdeeReadback/expenseItems/sourceNameToCode";
         var generalRule = rules.path(general);
         assertEquals("local-reason", generalRule.at("/fields/expenseReason").asText());
         assertEquals(RealFinancePreview.EXPENSE_SAVE, generalRule.at("/kingdeeDraft/path").asText());
         assertEquals(RealFinancePreview.EXPENSE_QUERY_SOURCE, generalRule.at("/kingdeeReadback/documents/path").asText());
-        assertEquals(20, generalRule.at("/kingdeeReadback/expenseItems/sourceNameToCode").size());
+        assertEquals(defaults.path(general).at(expenseCodes).size(), generalRule.at(expenseCodes).size());
         var meetingRule = rules.path(meeting);
-        var codes = meetingRule.at("/kingdeeReadback/expenseItems/sourceNameToCode");
-        assertEquals(21, codes.size());
+        var codes = meetingRule.at(expenseCodes);
+        assertEquals(defaults.path(meeting).at(expenseCodes).size() + 1, codes.size());
         assertEquals("FYXM0015", codes.path("差旅费").asText());
         assertEquals("OVERRIDE", codes.path("办公费").asText());
         assertEquals("TEST-ITEM", codes.path("测试项目").asText());
