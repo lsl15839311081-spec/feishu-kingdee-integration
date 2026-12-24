@@ -37,6 +37,8 @@ class PurchaseMaterials {
             throw new IllegalArgumentException("缺少物料名称，无法自动创建物料");
         String code=materialCode(approvalId,lineNumber);
         String unit=unitFor(specification);
+        JsonNode existing=find(organization.trim(),code);
+        if(existing!=null) return new Created(code,baseUnit(existing,unit));
         Map<String,Object> material=new LinkedHashMap<>();
         material.put("number",code);
         material.put("name",name.trim());
@@ -48,9 +50,23 @@ class PurchaseMaterials {
         Map<String,Object> request=new LinkedHashMap<>();
         request.put("materials",List.of(material));
         request.put("optionDTO",Map.of("batch_size",100));
-        api.saveKingdee(CREATE_PATH,Map.of("reqData",request),
-                "PURCHASE_MATERIAL:"+approvalId+":"+lineNumber);
-        return new Created(code,unit);
+        try {
+            api.saveKingdee(CREATE_PATH,Map.of("reqData",request),
+                    "PURCHASE_MATERIAL:"+approvalId+":"+lineNumber);
+        } catch(Exception failure) {
+            if(failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            JsonNode uncertain=find(organization.trim(),code);
+            if(uncertain!=null) return new Created(code,baseUnit(uncertain,unit));
+            throw failure;
+        }
+        JsonNode created=find(organization.trim(),code);
+        if(created==null) throw new IllegalStateException("物料新增后回查不到: "+code);
+        return new Created(code,baseUnit(created,unit));
+    }
+
+    private static String baseUnit(JsonNode row,String fallback) {
+        String unit=row.path("baseunit_number").asText("");
+        return unit.isBlank()?fallback:unit;
     }
 
     /**

@@ -64,6 +64,7 @@ class PurchaseApprovalPoll {
                 try {
                     var source=adapter.normalize(approval,null);
                     if(PurchaseStockOutbound.involvesWarehouse(source)) queueOutbound(id);
+                    else queueInbound(id);
                 } catch(Exception invalid) { /* the linked approval remains visible; the next poll retries */ }
             }
             return;

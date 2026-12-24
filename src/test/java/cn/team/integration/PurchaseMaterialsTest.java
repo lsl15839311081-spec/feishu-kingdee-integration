@@ -12,6 +12,8 @@ class PurchaseMaterialsTest {
 
     @Test void mergedCreateRequestUsesBasicDescriptionAndPurchaseMaterialAttr() throws Exception {
         EnterpriseApiClient api=mock(EnterpriseApiClient.class);
+        when(api.queryKingdee(eq(PurchaseMaterials.QUERY_PATH),any()))
+                .thenReturn(empty(),materialRow("A"));
         when(api.saveKingdee(anyString(),any(),anyString())).thenReturn(json.createObjectNode());
         PurchaseMaterials materials=new PurchaseMaterials(api);
         String id="71113BA3-6A00-49DD-9BA0-D2C647150D42";
@@ -44,9 +46,12 @@ class PurchaseMaterialsTest {
     private com.fasterxml.jackson.databind.JsonNode materialRow(String status) throws Exception {
         return json.readTree("""
             {"data":{"rows":[{"id":"123","org_number":"ryhk.test",
-              "number":"FS-71113BA36A0049DD-01","status":"%s","enable":"1"}],
+              "number":"FS-71113BA36A0049DD-01","status":"%s","enable":"1","baseunit_number":"double"}],
              "lastPage":true,"totalCount":1}}
             """.formatted(status));
+    }
+    private com.fasterxml.jackson.databind.JsonNode empty() throws Exception {
+        return json.readTree("{\"data\":{\"rows\":[],\"lastPage\":true,\"totalCount\":0}}");
     }
 
     @Test void createdMaterialIsSubmittedAndAuditedUntilItIsActive() throws Exception {
@@ -74,5 +79,27 @@ class PurchaseMaterialsTest {
         new PurchaseMaterials(api).ensureActive("ryhk.test","FS-71113BA36A0049DD-01");
 
         verify(api,never()).saveKingdee(anyString(),any(),anyString());
+    }
+
+    @Test void existingDeterministicMaterialIsReusedWithoutCreatingAnother() throws Exception {
+        EnterpriseApiClient api=mock(EnterpriseApiClient.class);
+        when(api.queryKingdee(eq(PurchaseMaterials.QUERY_PATH),any())).thenReturn(materialRow("A"));
+        PurchaseMaterials.Created created=new PurchaseMaterials(api).create("ryhk.test",
+                "71113BA3-6A00-49DD-9BA0-D2C647150D42",1,"不涉及仓库物品","双");
+
+        assertEquals("FS-71113BA36A0049DD-01",created.code());
+        assertEquals("double",created.unit());
+        verify(api,never()).saveKingdee(anyString(),any(),anyString());
+    }
+
+    @Test void uncertainCreateIsReconciledByFindingTheDeterministicMaterial() throws Exception {
+        EnterpriseApiClient api=mock(EnterpriseApiClient.class);
+        when(api.queryKingdee(eq(PurchaseMaterials.QUERY_PATH),any())).thenReturn(empty(),materialRow("A"));
+        when(api.saveKingdee(anyString(),any(),anyString())).thenThrow(new IllegalStateException("timeout"));
+
+        var created=new PurchaseMaterials(api).create("ryhk.test",
+                "71113BA3-6A00-49DD-9BA0-D2C647150D42",1,"不涉及仓库物品","双");
+
+        assertEquals("FS-71113BA36A0049DD-01",created.code());
     }
 }
