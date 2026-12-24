@@ -60,7 +60,7 @@
         "id": "widget16510493228640001",
         "name": "银行账户",
         "type": "account",
-        "value": "MOCK-BANK-ACCOUNT-001",
+        "value": { "widgetAccountNumber": "MOCK-BANK-ACCOUNT-001" },
         "ext": null
       },
       {
