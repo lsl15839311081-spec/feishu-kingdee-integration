@@ -355,6 +355,8 @@ async function openApproval(record) {
 }
 el("close-dialog").onclick = () => { ++detailRequest; el("approval-dialog").close(); };
 function renderModuleStatus() {
+ const linkedLabel = el("module-linked-label");
+ if (linkedLabel) linkedLabel.textContent = activeModule === "EXPENSE" ? "已推金蝶" : "金蝶已核对";
  const status = moduleStatuses.find(x => x.business === activeModule);
  if(!status) return;
  el("module-approvals").textContent = status.approvals;

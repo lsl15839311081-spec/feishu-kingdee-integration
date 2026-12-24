@@ -94,19 +94,33 @@ class CommonDeliveryApi {
             var tasks=new ArrayList<Map<String,Object>>();
             for(String code:codes) {
                 approvals+=db.queryForObject("SELECT COUNT(*) FROM approval_record WHERE approval_code=?",Integer.class,code);
-                linked+=db.queryForObject("""
-                    SELECT COUNT(DISTINCT a.instance_id) FROM approval_record a JOIN document_relation r ON a.instance_id=r.instance_id
-                    JOIN sync_task t ON a.instance_id=t.instance_id
-                    WHERE a.approval_code=? AND t.status='VERIFIED' AND t.task_type IN ('REAL_PURCHASE_APPROVAL','REAL_PURCHASE_TEST','REAL_BUSINESS')
-                    """,Integer.class,code);
+                if (business == Models.Business.EXPENSE) {
+                    linked += db.queryForObject("""
+                        SELECT COUNT(*) FROM finance_push_status f
+                        JOIN approval_record a ON a.instance_id = f.instance_id
+                        WHERE a.approval_code = ?
+                          AND f.push_state IN ('PUSHED_CREATED','PUSHED_ALREADY','MATCHED')
+                        """, Integer.class, code);
+                    failed += db.queryForObject("""
+                        SELECT COUNT(*) FROM finance_push_status f
+                        JOIN approval_record a ON a.instance_id = f.instance_id
+                        WHERE a.approval_code = ? AND f.push_state = 'PUSH_FAILED'
+                        """, Integer.class, code);
+                } else {
+                    linked+=db.queryForObject("""
+                        SELECT COUNT(DISTINCT a.instance_id) FROM approval_record a JOIN document_relation r ON a.instance_id=r.instance_id
+                        JOIN sync_task t ON a.instance_id=t.instance_id
+                        WHERE a.approval_code=? AND t.status='VERIFIED' AND t.task_type IN ('REAL_PURCHASE_APPROVAL','REAL_PURCHASE_TEST','REAL_BUSINESS')
+                        """,Integer.class,code);
+                    failed+=db.queryForObject("""
+                        SELECT COUNT(*) FROM sync_task t JOIN approval_record a ON a.instance_id=t.instance_id
+                        WHERE a.approval_code=? AND t.task_type IN ('REAL_PURCHASE_APPROVAL','REAL_BUSINESS') AND t.status='FAILED'
+                        """,Integer.class,code);
+                }
                 waiting+=db.queryForObject("""
                     SELECT COUNT(*) FROM sync_task t JOIN approval_record a ON a.instance_id=t.instance_id
                     WHERE a.approval_code=? AND t.task_type IN ('REAL_PURCHASE_APPROVAL','REAL_BUSINESS')
                     AND t.status IN ('NEEDS_MAPPING','WAITING_APPROVAL','AWAITING_ERP')
-                    """,Integer.class,code);
-                failed+=db.queryForObject("""
-                    SELECT COUNT(*) FROM sync_task t JOIN approval_record a ON a.instance_id=t.instance_id
-                    WHERE a.approval_code=? AND t.task_type IN ('REAL_PURCHASE_APPROVAL','REAL_BUSINESS') AND t.status='FAILED'
                     """,Integer.class,code);
                 tasks.addAll(db.queryForList("SELECT status,last_error,updated_at FROM sync_task WHERE task_key=?","FEISHU:TEMPLATE:"+code));
             }

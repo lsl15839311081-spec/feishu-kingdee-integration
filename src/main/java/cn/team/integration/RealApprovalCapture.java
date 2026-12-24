@@ -397,9 +397,11 @@ class RealApprovalCapture {
     }
 
     private String applicationType(Object businessType,Object rawPayload) {
-        if(!"ASSET".equals(String.valueOf(businessType)))return "—";
+        String business = String.valueOf(businessType);
+        if (!"ASSET".equals(business) && !"EXPENSE".equals(business)) return "—";
         try {
             JsonNode raw=json.readTree(String.valueOf(rawPayload));
+            if ("EXPENSE".equals(business)) return expenseApplicationType(raw.path("form"));
             var normalized=assetAdapter.normalize(raw,null);
             return switch(AssetAction.parse(Objects.toString(normalized.fields().get("actionType"),""))) {
                 case REQUISITION -> "领用";
@@ -409,5 +411,25 @@ class RealApprovalCapture {
         } catch(Exception invalid) {
             return "—";
         }
+    }
+
+    private String expenseApplicationType(JsonNode form) throws com.fasterxml.jackson.core.JsonProcessingException {
+        if (form.isTextual()) form = json.readTree(form.asText());
+        if (!form.isArray()) return "—";
+        var names = new LinkedHashSet<String>();
+        for (JsonNode field : form) {
+            JsonNode rows = field.path("value");
+            if (!"fieldList".equals(field.path("type").asText()) || !rows.isArray()) continue;
+            for (JsonNode row : rows) {
+                if (!row.isArray()) continue;
+                for (JsonNode cell : row) {
+                    String name = cell.path("value").textValue();
+                    if (cell.path("name").asText().contains("费用项目") && name != null && !name.isBlank()) {
+                        names.add(name);
+                    }
+                }
+            }
+        }
+        return names.isEmpty() ? "—" : String.join("、", names);
     }
 }
