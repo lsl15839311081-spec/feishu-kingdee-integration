@@ -143,7 +143,9 @@ class PurchaseApprovalPoll {
         } catch(IllegalArgumentException ex) {
             finish(task,attempt,"NEEDS_MAPPING",ex.getMessage(),null);
         } catch(Exception ex) {
-            finish(task,attempt,"FAILED",ex.getClass().getSimpleName(),null);
+            String message=ex.getMessage();
+            if(message==null||message.isBlank()) message=ex.getClass().getSimpleName();
+            finish(task,attempt,"FAILED",message.length()>500?message.substring(0,500):message,null);
         }
     }
 
