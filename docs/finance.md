@@ -434,31 +434,40 @@
 
 #### 支付链路字段对照与静态缺口（2026-12-24，本机静态核对）
 
-说明：以下按「飞书支付模板控件 → 归一化字段 → 金蝶付款申请报文」逐行核对，仅读代码与配置，未连真实系统。状态分三类：✅ 取值已进报文；🟡 归一化有值但报文未使用（金蝶对应字段待确认，暂不判为漏填）；🔴 字段名或口径未确认。
+说明：以下按「飞书支付模板控件 → 归一化字段 → 金蝶付款申请报文」逐行核对，仅读代码与配置，未连真实系统。状态：✅ 取值已进报文；🟡 归一化有值但报文未使用（金蝶对应字段待确认，暂不判为漏填）；🔴 字段名或口径未确认；⚙️ 配置注入或固定默认值，非飞书取值。
 
 **表头字段**
 
-| 飞书控件 | 归一化字段 | 金蝶报文落点 | 状态 |
-| --- | --- | --- | --- |
-| 银行账户 `widget16510493228640001`（account） | `bankAccountRef`（pointer `/widgetAccountNumber` 账号） | 收款方往来单位成套引用 `e_asstact_id`/`e_asstact_masterid`/`e_asstact_number`/`e_asstact_name`；户名/开户行/账号落点待定 | 🟡 字段名已核到；飞书收款方编码来源与银行资料是否进报文待确认 |
-| 付款控制 `widget17920542851380001`（radioV2） | `paymentControl` | 报文未见对应字段 | 🟡 归一化有值，金蝶落点待确认 |
-| 付款日期 `widget16510493109960001`（date） | `paymentDate` | `applydate` 取服务当天日期，未用飞书付款日期 | 🟡 日期口径待确认（提单日 vs 付款日期） |
-| 配置 `currency=CNY` | `currency` | `paycurrency`/`settlecurrency` 配置注入 | 🟡 已配置，未走实时查询 |
-| 明细金额合计 | `amount` | `applyamount`/`appseleamount`/`approvalamount`/`aprseleamount` | ✅ 已通（`deriveAmountFromLines`） |
+| 飞书控件（控件 ID / 类型） | 归一化字段 | 金蝶报文落点 | 编码 / 默认值 | 状态 |
+| --- | --- | --- | --- | --- |
+| 明细金额合计（`deriveAmountFromLines`） | `amount` | `applyamount`/`appseleamount`/`approvalamount`/`aprseleamount` | 明细行金额合计 | ✅ 已通 |
+| 银行账户 `widget16510493228640001`（account） | `bankAccountRef`（pointer `/widgetAccountNumber` 账号） | 收款方往来单位成套引用 `e_asstact_id`/`e_asstact_masterid`/`e_asstact_number`/`e_asstact_name`；户名/开户行/账号落点待定 | 收款方编码当前传空 | 🟡 字段名已核到；飞书收款方编码来源与银行资料是否进报文待确认 |
+| 付款控制 `widget17920542851380001`（radioV2） | `paymentControl` | 报文未见对应字段 | — | 🟡 归一化有值，金蝶落点待确认 |
+| 付款日期 `widget16510493109960001`（date） | `paymentDate` | `applydate` 取服务当天日期，未用飞书付款日期 | 服务当天 | 🟡 日期口径待确认（提单日 vs 付款日期） |
+| 币种（配置 `currency=CNY`） | `currency` | `paycurrency`/`settlecurrency` 配置注入 | `CNY` / id `1` / ￥ / 精度 2 | 🟡 已配置，未走实时查询 |
+| 申请人 / 组织（人员映射 1/1 通过） | `applicantId` | `applyorg`/`settleorg`/`payorg` 组织成套引用 | `ryhk.test` / `100000` / 广东茹翼航空 | ✅ 组织已注入 |
+| 关联审批 `widget17920540716250001`（connect，非必填） | `relatedApprovalRefs` | 报文未见 | — | 🟡 未使用 |
+| 备注 `widget17942747398020001`（input，非必填） | `remark` | 分录 `e_remark` 固定为空 | 空串 | 🟡 未取飞书备注 |
+| 是否需相关人员审批 `widget17921294228160001`（radioV2） | 未归一化（支付 `fields` 未配） | 报文无 | — | 🔴 未映射 |
+| 附件 `widget16510493307470001`（attachmentV2，非必填） | `attachmentRefs` | 报文无 | — | 🟡 未使用 |
 
-**明细字段**
+**明细字段（`lineFields`）**
 
-| 飞书控件 | 归一化行字段 | 金蝶分录落点 | 状态 |
-| --- | --- | --- | --- |
-| 费用项目 `widget17924595150330001`（radioV2） | `expenseItem` | 分录费用项目字段未见 | 🟡 归一化有值，金蝶字段待确认 |
-| 付款事由 `widget16510492382000001`（textarea） | `paymentReason` | `applycause` 当前取配置 `applyCause`，未取飞书事由 | 🟡 事由落点待确认（表头 `applycause` / 分录 `e_remark`） |
-| 付款金额 `widget16510492513760001`（amount） | `amount` | `e_applyamount`/`e_appseleamount`/`e_approvedamt`/`e_approvedseleamt` | ✅ 已通 |
+| 飞书控件（控件 ID / 类型） | 归一化行字段 | 金蝶分录落点 | 编码 / 默认值 | 状态 |
+| --- | --- | --- | --- | --- |
+| 费用项目 `widget17924595150330001`（radioV2） | `expenseItem` | 分录费用项目字段未见 | — | 🟡 归一化有值，金蝶字段待确认 |
+| 付款事由 `widget16510492382000001`（textarea） | `paymentReason` | `applycause` 当前取配置 `applyCause`，未取飞书事由 | 配置「飞书联调测试」 | 🟡 事由落点待确认（表头 `applycause` / 分录 `e_remark`） |
+| 付款金额 `widget16510492513760001`（amount） | `amount` | `e_applyamount`/`e_appseleamount`/`e_approvedamt`/`e_approvedseleamt` | 明细金额 | ✅ 已通 |
 
-**配置/固定值（非飞书取值）**
+**配置 / 固定值（非飞书取值）**
 
-- 组织 `applyorg`/`settleorg`/`payorg`、单据类型 `billtype`、币种由 `payment-kingdee` 配置注入；
-- 收款方类型 `e_rectunittype`：`bos_user`（个人）/ `bd_supplier`（单位）；分录 `e_asstacttype` 固定 `bd_supplier`；
-- 账期 `e_duedate`、结算率 `e_settlerate`、付款渠道 `e_paymentchannel`、冻结状态 `e_freezestate` 等为固定默认值。
+- 组织 `applyorg`/`settleorg`/`payorg`、单据类型 `billtype`、币种由 `payment-kingdee.json` 配置注入；
+- 单据类型 `billtype`：`ap_payapply_oth_BT_S` / id `668016814621498368` / 其他付款申请；
+- 收款方类型 `e_rectunittype`：`bos_user`（个人，默认）/ `bd_supplier`（单位），取自配置 `defaultPayeeType`；
+- 往来单位类型 `e_asstacttype`：当前固定 `bd_supplier`，⚠️ 待确认是否应随收款单位类型变化；
+- 账期 `e_duedate`/`e_settleratedate` 取当天；结算率 `e_settlerate=1`；付款渠道 `e_paymentchannel=notbei`；冻结状态 `e_freezestate=unfreeze`；`e_payamount`/`e_pretaxamt`/`e_paidamt=0`；
+- 单号 `billno`：前缀 `FKSQ-API-` + 飞书实例号；单据状态 `billstatus=A`（暂存）；来源号 `trdbillno` = 飞书实例号；
+- 收款方编码 `payeeCode` 当前传空；编码字段待 `e_asstact.number`（成套 `e_asstact_id/masterid/number/name`）。
 
 **静态核对出的缺口（待外部确认后再动代码）**
 
