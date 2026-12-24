@@ -57,4 +57,25 @@ class DModuleMarkupTest {
                 .doesNotContain("loadDAssetApprovals", "d-asset-approvals")
                 .contains("td(row, x.application_type || \"—\");", "appendApprovalIdentity(row,x.instance_id);", "colSpan = 8");
     }
+
+    @Test
+    void standaloneBudgetPortalIsScopedAndClearlyLabeledAsDemo() throws Exception {
+        String html;
+        try (var stream = getClass().getResourceAsStream("/static/budget-query.html")) {
+            assertThat(stream).isNotNull();
+            html = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        String js;
+        try (var stream = getClass().getResourceAsStream("/static/budget-query.js")) {
+            assertThat(stream).isNotNull();
+            js = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        assertThat(html)
+                .contains("<title>茹翼航空 · 预算查询</title>", "id=\"bq-demo-note\"", "id=\"bq-mock-note\"")
+                .contains("当前使用演示身份", "Mock 模拟数据");
+        assertThat(js)
+                .contains("/api/delivery/d/budget-portal/home", "/api/delivery/d/budget-portal/query",
+                        "/api/delivery/d/budget-portal/check")
+                .doesNotContain("/api/delivery/d/budget/balances", "/api/delivery/d/budget/query");
+    }
 }

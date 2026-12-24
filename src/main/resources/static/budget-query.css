@@ -1,0 +1,31 @@
+.bq-main{max-width:1320px;margin:auto;padding:32px 26px 12px}
+.bq-page-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin-bottom:20px}
+.bq-page-head h1{margin-bottom:7px}
+.bq-banner{border:1px solid #b8d7e4;background:#edf7fb;color:#325e70;border-radius:9px;padding:12px 16px;line-height:1.65;margin:0 0 14px;font-size:13px}
+.bq-banner-amber{border-color:#e6d5a7;background:#fff8e4;color:#725600}
+.bq-identity-panel{padding:18px 22px;margin-bottom:14px}
+.bq-identity-line{display:flex;flex-wrap:wrap;align-items:center;gap:10px 15px}
+.bq-kicker{font-size:12px;color:var(--muted);font-weight:600}
+#bq-viewer{font-size:18px}
+.bq-identity-detail{margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.6}
+.bq-demo-picker{display:flex;align-items:center;gap:10px;margin-top:14px;color:var(--muted);font-size:12px}
+.bq-demo-picker select{max-width:400px;min-height:36px;padding:6px 9px}
+.bq-data-panel,.bq-query-panel{margin-top:16px}
+.bq-count{color:var(--primary);background:#e9f4f6;border-radius:999px;font-size:12px;padding:6px 11px;white-space:nowrap;font-weight:600}
+.bq-footnote{color:var(--muted);font-size:12px;margin:13px 0 0}
+.bq-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px 16px}
+.bq-grid label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#4a6275;font-weight:600}
+.bq-grid input{min-width:0;min-height:38px;padding:8px 10px}
+.bq-grid input:disabled{background:#f1f5f8;color:#627b8c;cursor:not-allowed}
+.bq-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:15px}
+.bq-query-panel .result-message{margin-top:14px}
+.bq-footer{max-width:1320px;margin:0 auto;padding:12px 26px 26px;color:var(--muted);font-size:11px}
+@media(max-width:900px){.bq-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){
+  .bq-main{padding:22px 14px 10px}.bq-footer{padding:9px 14px 22px}
+  .bq-page-head h1{font-size:25px}.bq-page-head .secondary{padding:8px 11px;font-size:12px}
+  .bq-identity-panel,.bq-data-panel,.bq-query-panel{padding:16px}
+  .bq-grid{grid-template-columns:1fr}
+  .bq-demo-picker{align-items:flex-start;flex-direction:column;gap:5px}
+  .bq-demo-picker select{width:100%;max-width:none}
+}

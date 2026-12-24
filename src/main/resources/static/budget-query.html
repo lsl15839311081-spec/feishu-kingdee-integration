@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>茹翼航空 · 预算查询</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <link rel="stylesheet" href="/budget-query.css">
+  <script defer src="/budget-query.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-icon">预</span>
+    <div><strong>茹翼航空</strong><small>预算查询</small></div>
+  </div>
+  <div class="top-right"><span class="environment"><span class="dot"></span>预算余额查询</span></div>
+</header>
+<main class="bq-main">
+  <div class="bq-page-head">
+    <div>
+      <p class="eyebrow">BUDGET QUERY</p>
+      <h1>预算查询</h1>
+      <p class="subtitle">默认查看所属部门的预算余额；预算管理员可查看全公司。</p>
+    </div>
+    <button class="secondary" id="bq-refresh" type="button">刷新</button>
+  </div>
+
+  <div class="bq-banner bq-banner-amber" id="bq-mock-note" hidden>
+    当前预算数据为 Mock 模拟数据，不是金蝶真实预算余额。
+  </div>
+  <div class="bq-banner" id="bq-demo-note" hidden>
+    当前使用演示身份，仅用于验证部门范围；正式入口应接入飞书网页应用免登。
+  </div>
+
+  <section class="panel bq-identity-panel" aria-labelledby="bq-identity-title">
+    <div class="bq-identity-line">
+      <span class="bq-kicker" id="bq-identity-title">当前身份</span>
+      <strong id="bq-viewer">正在识别…</strong>
+      <span class="badge neutral" id="bq-role">—</span>
+    </div>
+    <p class="bq-identity-detail" id="bq-viewer-detail"></p>
+    <label class="bq-demo-picker" id="bq-demo-picker" hidden>
+      <span>演示身份</span>
+      <select id="bq-identity" aria-label="演示身份"></select>
+    </label>
+  </section>
+
+  <p class="result-message" id="bq-message" role="status">正在加载预算范围…</p>
+
+  <section class="panel bq-data-panel" id="bq-data-panel" hidden>
+    <div class="panel-head">
+      <div>
+        <h2 id="bq-data-title">我的部门预算</h2>
+        <p id="bq-data-subtitle"></p>
+      </div>
+      <span class="bq-count" id="bq-count"></span>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr>
+          <th>组织</th><th>部门</th><th>年度</th><th>期间</th><th>费用项目</th><th>项目</th>
+          <th>预算数</th><th>已占用</th><th>已发生</th><th>可用余额</th><th>币种</th>
+        </tr></thead>
+        <tbody id="bq-entries"></tbody>
+      </table>
+    </div>
+    <p class="bq-footnote">可用余额 = 预算数 − 已占用 − 已发生。</p>
+  </section>
+
+  <section class="panel bq-query-panel" id="bq-query-panel" hidden>
+    <div class="panel-head">
+      <div>
+        <h2>按维度查询与金额校验</h2>
+        <p id="bq-query-hint">选择预算年度、期间和费用项目后查询余额，或输入申请金额进行校验。</p>
+      </div>
+    </div>
+    <form id="bq-query-form">
+      <div class="bq-grid">
+        <label>组织编码<input id="bq-org" autocomplete="off" placeholder="留空 = 不限"></label>
+        <label>部门编码<input id="bq-department" autocomplete="off" placeholder="留空 = 不限"></label>
+        <label>预算年度<input id="bq-year" inputmode="numeric" autocomplete="off" placeholder="例如 2026"></label>
+        <label>预算期间<input id="bq-period" autocomplete="off" placeholder="例如 2026-12"></label>
+        <label>费用项目<input id="bq-expense" autocomplete="off" placeholder="例如 TRAVEL"></label>
+        <label>项目编码<input id="bq-project" autocomplete="off" placeholder="项目预算仅管理员可查"></label>
+        <label>申请金额<input id="bq-amount" inputmode="decimal" autocomplete="off" placeholder="例如 3000"></label>
+        <label>币种<input id="bq-currency" autocomplete="off" value="CNY"></label>
+      </div>
+      <div class="bq-actions">
+        <button class="primary" id="bq-query" type="button">查询余额</button>
+        <button class="secondary" id="bq-check" type="button">校验金额</button>
+      </div>
+    </form>
+    <p class="result-message" id="bq-query-result" role="status">按当前维度查询，或输入申请金额校验。</p>
+  </section>
+</main>
+<footer class="bq-footer">预算查询 · 只读 · 不占用或扣减预算</footer>
+</body>
+</html>

@@ -72,6 +72,8 @@
 
 ## 2. 预算查询与校验
 
+按飞书用户部门限定范围的新增预算查询入口，见 [预算查询门户](budget-query-portal.md)。
+
 入口：`BudgetService`。
 
 - `find(BudgetQuery)`：查询预算余额。
