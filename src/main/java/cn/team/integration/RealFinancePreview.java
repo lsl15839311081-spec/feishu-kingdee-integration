@@ -462,13 +462,15 @@ class RealFinancePreview implements ApplicationRunner {
         }
         var document = finance.mapDocument(new Models.Approval(instanceId, business,
                 Models.ApprovalStatus.APPROVED, applicant, fields));
+        var extras = optionalValues(form, rule.path("receiverFields"), rule.path("receiverValuePointers"));
         String serial = approval.path("serial_number").asText("");
         if (business == Models.Business.EXPENSE && !serial.isBlank()) {
-            var mapped = new LinkedHashMap<>(document.fields());
-            mapped.put("approvalSerialNo", serial);
-            return new Models.DocumentRequest(instanceId, business, mapped, document.target(), document.lines());
+            extras.put("approvalSerialNo", serial);
         }
-        return document;
+        if (extras.isEmpty()) return document;
+        var mapped = new LinkedHashMap<>(document.fields());
+        mapped.putAll(extras);
+        return new Models.DocumentRequest(instanceId, business, mapped, document.target(), document.lines());
     }
 
     private JsonNode form(JsonNode approval) throws Exception {
@@ -498,17 +500,31 @@ class RealFinancePreview implements ApplicationRunner {
     }
 
     private Map<String, Object> values(JsonNode controls, JsonNode mapping, JsonNode valuePointers) {
+        return values(controls, mapping, valuePointers, false);
+    }
+
+    private Map<String, Object> optionalValues(JsonNode controls, JsonNode mapping, JsonNode valuePointers) {
+        return values(controls, mapping, valuePointers, true);
+    }
+
+    private Map<String, Object> values(JsonNode controls, JsonNode mapping, JsonNode valuePointers, boolean optional) {
+        var fields = new LinkedHashMap<String, Object>();
+        if (optional && (mapping.isMissingNode() || mapping.isNull() || mapping.isObject() && mapping.isEmpty())) {
+            return fields;
+        }
         if (!mapping.isObject() || mapping.isEmpty()) {
             throw new IllegalArgumentException("Missing finance control mapping");
         }
-        var fields = new LinkedHashMap<String, Object>();
         mapping.fields().forEachRemaining(field -> {
-            JsonNode value = control(controls, field.getValue().asText());
+            JsonNode value = optional ? findControl(controls, field.getValue().asText())
+                    : control(controls, field.getValue().asText());
+            if (optional && isEmptyControlValue(value)) return;
             if (valuePointers != null && valuePointers.has(field.getKey())) {
                 String pointer = valuePointers.path(field.getKey()).asText();
-                if (!pointer.startsWith("/") || (value = value.at(pointer)).isMissingNode() || value.isNull()) {
-                    throw new IllegalArgumentException("Missing configured payment value: " + field.getKey());
-                }
+                if (!pointer.startsWith("/")) throw missingPointerValue(field.getKey());
+                value = value.at(pointer);
+                if (optional && isEmptyControlValue(value)) return;
+                if (value.isMissingNode() || value.isNull()) throw missingPointerValue(field.getKey());
             }
             Object normalized = json.convertValue(value, Object.class);
             if (("expenseDate".equals(field.getKey()) || "paymentDate".equals(field.getKey())) && value.isTextual() && value.asText().contains("T")) {
@@ -519,21 +535,42 @@ class RealFinancePreview implements ApplicationRunner {
         return fields;
     }
 
+    private static IllegalArgumentException missingPointerValue(String field) {
+        return new IllegalArgumentException("Missing configured payment value: " + field);
+    }
+
+    private static boolean isEmptyControlValue(JsonNode value) {
+        return value == null || value.isMissingNode() || value.isNull()
+                || value.isTextual() && value.asText().isBlank()
+                || value.isContainerNode() && value.isEmpty();
+    }
+
     private JsonNode control(JsonNode controls, String id) {
+        JsonNode value = findControl(controls, id);
+        if (value == null || value.isMissingNode() || value.isNull()) {
+            throw new IllegalArgumentException("Missing configured Feishu control value");
+        }
+        return value;
+    }
+
+    private JsonNode findControl(JsonNode controls, String id) {
         if (controls == null || !controls.isArray() || id.isBlank()) {
+            throw new IllegalArgumentException("Expected Feishu controls and a configured control ID");
+        }
+        boolean byName = id.startsWith("name:");
+        String key = byName ? "name" : "id";
+        String selector = byName ? id.substring("name:".length()) : id;
+        if (selector.isBlank()) {
             throw new IllegalArgumentException("Expected Feishu controls and a configured control ID");
         }
         JsonNode value = null;
         for (JsonNode control : controls) {
-            if (id.equals(control.path("id").asText())) {
+            if (selector.equals(control.path(key).asText())) {
                 if (value != null) {
                     throw new IllegalArgumentException("Duplicate Feishu control");
                 }
                 value = control.path("value");
             }
-        }
-        if (value == null || value.isMissingNode() || value.isNull()) {
-            throw new IllegalArgumentException("Missing configured Feishu control value");
         }
         return value;
     }
