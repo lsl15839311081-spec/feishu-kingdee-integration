@@ -14,6 +14,21 @@ class RealFinanceDraftPayloadTest {
     private final ObjectMapper json = new ObjectMapper();
 
     @Test
+    void usesFirstExpenseDateWhenConfiguredAndApplicationDatesAreMissing() throws Exception {
+        var config = json.readTree("""
+                {"bizdate":"","applier_number":"TEST-EMPLOYEE","costcompany_number":"TEST-COMPANY","noTaxConfirmed":true}
+                """);
+        var document = new Models.DocumentRequest("TEST-APPROVAL", Models.Business.EXPENSE,
+                Map.of("expenseReason", "Example"), null, List.of(
+                        Map.of("expenseItemCode", "TEST", "amount", 200, "expenseDate", "2026-12-24"),
+                        Map.of("expenseItemCode", "TEST", "amount", 100, "expenseDate", "2026-12-23")));
+
+        var payload = RealFinanceDraftPayload.expense(document, document.instanceId(), config, json);
+        assertEquals("2026-12-24", payload.at("/data/bizdate").asText());
+        assertEquals("2026-12-23", payload.at("/data/expenseentryentity/1/happendate").asText());
+    }
+
+    @Test
     void buildsSourceAndDetailsWithoutChangingTheConfiguredTemplate() throws Exception {
         var contract = json.readTree("""
                 {"request":{"data":[{"source":"","reason":"","details":[]}]},

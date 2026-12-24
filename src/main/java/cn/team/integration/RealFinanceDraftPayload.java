@@ -20,7 +20,13 @@ final class RealFinanceDraftPayload {
         var data = payload.putObject("data");
         String date = config.path("bizdate").asText("");
         if (date.isBlank()) {
-            date = requiredText(fields.get("applicationDate"), "bizdate");
+            if (fields.get("applicationDate") instanceof String applicationDate && !applicationDate.isBlank()) {
+                date = applicationDate;
+            } else {
+                Object firstExpenseDate = document.lines().isEmpty()
+                        ? null : document.lines().getFirst().get("expenseDate");
+                date = requiredText(firstExpenseDate, "bizdate");
+            }
         }
         data.put("bizdate", LocalDate.parse(date).toString());
         data.put("description", requiredText(fields.get("expenseReason"), "description"));
