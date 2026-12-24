@@ -2,9 +2,12 @@ package cn.team.integration;
 
 import cn.team.integration.business.finance.FinanceService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class RealFinancePreviewTest {
@@ -174,5 +177,76 @@ class RealFinancePreviewTest {
         assertEquals(prepared.fields(), RealFinancePreview.withRecognizedInvoices(prepared, recognized).fields());
         assertThrows(IllegalArgumentException.class,
                 () -> RealFinancePreview.withRecognizedInvoices(prepared, java.util.Set.of("00001234")));
+    }
+
+    @Test
+    void readsReceiverControlsByExactName() throws Exception {
+        var approval = receiverApproval();
+        ((ArrayNode) approval.path("form")).addObject().put("id", "opaque-widget")
+                .put("name", "开户银行").put("value", "测试银行");
+        var document = preview.preview(approval, receiverRules());
+        assertEquals("转账", document.fields().get("payType"));
+        assertEquals("测试银行", document.fields().get("bankName"));
+        assertEquals(1, document.fields().get("amount"));
+    }
+
+    @Test
+    void rejectsDuplicateNamesEvenWhenOneReceiverValueIsEmpty() throws Exception {
+        var approval = receiverApproval();
+        ((ArrayNode) approval.path("form")).addObject().put("id", "other-widget")
+                .put("name", "支付方式").putNull("value");
+        var rules = receiverRules();
+        var error = assertThrows(IllegalArgumentException.class, () -> preview.preview(approval, rules));
+        assertEquals("Duplicate Feishu control", error.getMessage());
+    }
+
+    @Test
+    void skipsMissingAndEmptyReceiverFieldsWithoutRelaxingRequiredControls() throws Exception {
+        var approval = receiverApproval();
+        var form = (ArrayNode) approval.path("form");
+        form.addObject().put("name", "开户银行").put("value", " ");
+        form.addObject().put("name", "银行账号").putObject("value").put("number", "000123");
+        var rules = receiverRules();
+        ((ObjectNode) rules.path("GENERAL")).putObject("receiverValuePointers").put("bankAccount", "/number");
+        var document = preview.preview(approval, rules);
+        assertEquals("转账", document.fields().get("payType"));
+        assertEquals("000123", document.fields().get("bankAccount"));
+        assertFalse(document.fields().containsKey("payee"));
+        assertFalse(document.fields().containsKey("bankName"));
+
+        form.remove(0);
+        var error = assertThrows(IllegalArgumentException.class, () -> preview.preview(approval, rules));
+        assertEquals("Missing configured Feishu control value", error.getMessage());
+    }
+
+    @Test
+    void leavesDocumentUnchangedWhenReceiverFieldsAreNotConfigured() throws Exception {
+        var approval = receiverApproval();
+        var rules = receiverRules();
+        ((ObjectNode) rules.path("GENERAL")).remove("receiverFields");
+        var document = preview.preview(approval, rules);
+        ((ArrayNode) approval.path("form")).remove(2);
+        assertEquals(preview.preview(approval, rules), document);
+        assertFalse(document.fields().containsKey("payType"));
+    }
+
+    private ObjectNode receiverApproval() throws Exception {
+        return (ObjectNode) json.readTree("""
+                {"instance_code":"INSTANCE","status":"APPROVED","approval_code":"GENERAL","open_id":"APPLICANT",
+                 "form":[{"id":"total","name":"总金额","value":1},
+                 {"id":"table","value":[[{"id":"item","value":"办公费"},{"id":"amount","value":1}]]},
+                 {"id":"opaque-pay-type","name":"支付方式","value":"转账"}]}
+                """);
+    }
+
+    private ObjectNode receiverRules() throws Exception {
+        var rules = (ObjectNode) json.readTree("""
+                {"GENERAL":{"type":"GENERAL","currency":"CNY","fields":{"amount":"name:总金额"},
+                 "detailControlId":"table","lineFields":{"expenseItem":"item","amount":"amount"}}}
+                """);
+        var packaged = json.readTree(java.nio.file.Path.of("examples/finance-preview.example.json").toFile());
+        ((ObjectNode) rules.path("GENERAL")).set("receiverFields",
+                packaged.at("/FAE9A4CA-15C3-4F93-8A7B-237BDFECE694/receiverFields"));
+        return rules;
     }
 }

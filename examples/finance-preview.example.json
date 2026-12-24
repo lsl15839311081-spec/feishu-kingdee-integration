@@ -54,6 +54,13 @@
   "FAE9A4CA-15C3-4F93-8A7B-237BDFECE694": {
     "type": "GENERAL",
     "currency": "CNY",
+    "receiverFields": {
+      "payType": "name:支付方式",
+      "payee": "name:收款人",
+      "bankName": "name:开户银行",
+      "bankAccount": "name:银行账号",
+      "accountName": "name:账户名称"
+    },
     "deriveAmountFromLines": true,
     "fields": {
       "expenseReason": "widget16510509704570001"
