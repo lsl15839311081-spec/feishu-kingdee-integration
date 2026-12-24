@@ -399,7 +399,36 @@
 
 已通过的支付审批可在交付页选择「核验字段」或「检查并推送」。核验使用 GET，推送使用 POST。推送按飞书实例编号 `trdbillno` 查单，新建暂存单后按同一编号回查确认。重复推送沿用已验证的 `Update` 路径并复用原单号。金额不一致时返回 `AMOUNT_MISMATCH`。推送结果和单号写入 `finance_push_status`。
 
-部署时在凭证目录配置 `payment-kingdee.json`，参考 `examples/payment-kingdee.example.json`。交付页从 `defaultOrgCode` 取组织。已有配置只包含一个组织时可沿用该组织。收款方类型取 `defaultPayeeType`，缺省为 `bos_user`，收款方编码和银行资料留空。飞书实例编号完整写入来源字段，超长时只缩短生成的金蝶单号，保存前仍会检查单号冲突。
+部署时在凭证目录放置 `payment-kingdee.json`，参考 `examples/payment-kingdee.example.json`。交付页从 `defaultOrgCode` 取组织；已有配置只包含一个组织时可沿用该组织。收款方类型取 `defaultPayeeType`，缺省为 `bos_user`，收款方编码和银行资料留空。飞书实例编号完整写入来源字段，超长时只缩短生成的金蝶单号，保存前仍会检查单号冲突。
+
+**连接凭证（2026-12-25 起）**：Web/Spring 路径已复用全局 `EnterpriseApiClient` 连接（与报销同一套全局凭证、同一测试主体 `ryhk.test`），支付 json 不再读取 `baseUrl`、`credentialsDirectory`、`clientId`、`username`、`accountId` 五项连接凭证；这五项仅独立 CLI 运行时需要。测试机支付 json 只填业务字段：组织、单据类型、币种、单号前缀、事由、收款方绑定、默认收款方类型。当前已核对的业务取值（凭证目录下 `payment-kingdee.json`，不含真实凭证）：
+
+```json
+{
+  "billNumberPrefix": "FKSQ-API-",
+  "applyCause": "飞书联调测试",
+  "defaultOrgCode": "ryhk.test",
+  "defaultPayeeType": "bos_user",
+  "organizations": {
+    "ryhk.test": {
+      "id": "100000", "masterid": "100000", "number": "ryhk.test",
+      "name": "广东茹翼航空科技有限责任公司", "simplename": "茹翼航空"
+    }
+  },
+  "billType": {
+    "id": "668016814621498368", "masterid": "668016814621498368",
+    "number": "ap_payapply_oth_BT_S", "name": "其他付款申请", "simplename": ""
+  },
+  "currency": {
+    "id": "1", "masterid": "1", "number": "CNY", "name": "人民币", "simplename": "",
+    "sign": "￥", "isshowsign": true, "priceprecision": 2, "amtprecision": 2
+  },
+  "payeeBindings": {
+    "bos_user": { "codeField": "" },
+    "bd_supplier": { "codeField": "" }
+  }
+}
+```
 
 后续待确认的范围包括收款方与银行资料落点、付款事由／日期／费用项目映射、源单关联、提交和审核、支付发票查重及多明细候选键。当前交付页仅保存单明细暂存单。
 
