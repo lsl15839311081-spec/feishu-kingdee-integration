@@ -26,7 +26,7 @@ class PurchaseStockOutboundTest {
 
     private Fixture fixture(String warehouseFlag) throws Exception {
         var api=mock(EnterpriseApiClient.class);var adapter=mock(FeishuProcurementAdapter.class);
-        var queries=mock(SupplyRealQueries.class);
+        var queries=mock(SupplyRealQueries.class);var foundation=mock(FoundationMappings.class);
         var data=new DriverManagerDataSource("jdbc:h2:mem:purchase-out-"+UUID.randomUUID()+";MODE=MySQL;DB_CLOSE_DELAY=-1","sa","");
         new ResourceDatabasePopulator(new ClassPathResource("schema-base.sql")).execute(data);
         var db=new JdbcTemplate(data);
@@ -44,11 +44,13 @@ class PurchaseStockOutboundTest {
             """.formatted(id));
         when(api.readApproval(id)).thenReturn(approval);
         when(api.pointsToKingdeeTestAccount()).thenReturn(true);
+        when(foundation.resolveApproval(anyString(),anyString(),eq("ORG"),anyString()))
+                .thenReturn(new FoundationMappings.ApprovalCodes("ORG","","Org-00003"));
         when(adapter.normalize(eq(approval),isNull())).thenReturn(new Models.Approval(id,
                 Models.Business.PROCUREMENT,Models.ApprovalStatus.APPROVED,"USER",
                 Map.of("involvesWarehouse",warehouseFlag,"expectedDeliveryDate","2026-12-25","items",
                         List.of(Map.of("materialCode","SRC","quantity","3")))));
-        var outbound=new PurchaseStockOutbound(api,db,json,adapter,queries,true,"CK-001");
+        var outbound=new PurchaseStockOutbound(api,db,json,adapter,queries,foundation,true,"CK-001");
         return new Fixture(api,adapter,queries,db,outbound,approval);
     }
 
@@ -79,6 +81,7 @@ class PurchaseStockOutboundTest {
         assertEquals("im_OtherOutBill_STD_BT_S",request.path("billtype_number").asText());
         assertEquals("355",request.path("biztype_number").asText());
         assertEquals("355",request.path("invscheme_number").asText());
+        assertEquals("Org-00003",request.path("bizdept_number").asText());
         JsonNode line=request.path("billentry").get(0);
         assertEquals("010",line.path("linetype_number").asText());
         assertEquals("MAT",line.path("material_number").asText());
@@ -87,6 +90,10 @@ class PurchaseStockOutboundTest {
         assertEquals("CK-001",line.path("warehouse_number").asText());
         assertEquals("110",line.path("outinvtype_number").asText());
         assertEquals("110",line.path("outinvstatus_number").asText());
+        assertEquals("bos_org",line.path("outownertype").asText());
+        assertEquals("ORG",line.path("outowner_number").asText());
+        assertEquals("bos_org",line.path("outkeepertype").asText());
+        assertEquals("ORG",line.path("outkeeper_number").asText());
         ArgumentCaptor<Object> audit=ArgumentCaptor.forClass(Object.class);
         verify(f.api()).saveKingdee(eq(PurchaseStockOutbound.AUDIT_PATH),audit.capture(),anyString());
         assertEquals(outboundNo,json.valueToTree(audit.getValue()).at("/data/billno/0").asText());
