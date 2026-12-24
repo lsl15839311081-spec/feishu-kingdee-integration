@@ -310,6 +310,9 @@ final class RealPaymentKingdee {
     }
 
     private Transport transport(JsonNode config) {
+        if (approvalApi != null) {
+            return approvalApi::paymentOpenApi;
+        }
         String url = requiredValue(config, "baseUrl").replaceFirst("/$", "");
         if (!"https://ryhk.test.kdgalaxy.com".equals(url)) {
             throw new IllegalArgumentException("Payment connection must target the verified Kingdee test account");
