@@ -70,11 +70,6 @@ class DModuleMarkupTest {
             assertThat(stream).isNotNull();
             js = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }
-        String management;
-        try (var stream = getClass().getResourceAsStream("/static/delivery.html")) {
-            assertThat(stream).isNotNull();
-            management = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-        }
         assertThat(html)
                 .contains("<title>茹翼航空 · 预算查询</title>", "id=\"bq-demo-note\"", "id=\"bq-mock-note\"")
                 .contains("当前使用演示身份", "Mock 模拟数据");
@@ -82,6 +77,5 @@ class DModuleMarkupTest {
                 .contains("/api/delivery/d/budget-portal/home", "/api/delivery/d/budget-portal/query",
                         "/api/delivery/d/budget-portal/check")
                 .doesNotContain("/api/delivery/d/budget/balances", "/api/delivery/d/budget/query");
-        assertThat(management).contains("id=\"budget-query-entry\"", "href=\"/budget-query.html\"", "target=\"_blank\"");
     }
 }

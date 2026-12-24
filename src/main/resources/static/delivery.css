@@ -6,4 +6,3 @@
 
 .foundation-table input{min-width:145px;width:100%;min-height:34px;padding:7px 8px}.foundation-table td{max-width:none}.foundation-table td:last-child{width:auto}#foundation-panel h3{font-size:15px;margin:18px 0 8px}#foundation-panel .panel-head{align-items:center}#foundation-panel .foundation-note p{line-height:1.75;font-size:13px;color:#456577}#foundation-panel .catalog-toolbar input[type=file]{max-width:250px}
 .foundation-note{margin:15px 0;padding:12px 18px;border:1px solid #dbe5ed;border-radius:10px;background:#fff}.foundation-note summary{cursor:pointer;font-size:14px;font-weight:600;color:#456577}
-#budget-query-entry.link-button{display:inline-flex;align-items:center;text-decoration:none}
