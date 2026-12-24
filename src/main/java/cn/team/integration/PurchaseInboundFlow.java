@@ -186,7 +186,8 @@ class PurchaseInboundFlow {
             details.put("purchaseReceipt",document(receipt));
             String receiptStatus=receipt.path("billstatus").asText();
             if("A".equals(receiptStatus)) {
-                api.saveKingdee(RECEIPT_SUBMIT,idsBody(receipt),"PURCHASE_INBOUND:"+id+":RECEIPT_SUBMIT");
+                api.saveKingdee(RECEIPT_SUBMIT,receiptSubmitBody(receipt),
+                        "PURCHASE_INBOUND:"+id+":RECEIPT_SUBMIT");
                 receipt=findDocument(RECEIPT_QUERY,receiptNo);
                 if(receipt==null) throw new IllegalStateException("采购入库单提交后回查不到");
                 register(id,org,RECEIPT_FORM,receipt);
@@ -294,6 +295,17 @@ class PurchaseInboundFlow {
         try { Long.parseLong(id); }
         catch(NumberFormatException ex) { throw new IllegalStateException("金蝶单据 id 不是数字"); }
         return Map.of("data",Map.of("ids",List.of(Long.parseLong(id))));
+    }
+
+    /**
+     * The published purchase-receipt batchSubmit operation in this tenant
+     * requires a singular id. That differs from purchase order batchSubmit,
+     * which uses the ids array and has already been exercised above.
+     */
+    private Map<String,Object> receiptSubmitBody(JsonNode row) {
+        String id=row.path("id").asText();
+        if(id.isBlank()) throw new IllegalStateException("采购入库单缺少 id");
+        return Map.of("data",Map.of("id",id));
     }
 
     private JsonNode findDocument(String path,String billno) throws Exception {
