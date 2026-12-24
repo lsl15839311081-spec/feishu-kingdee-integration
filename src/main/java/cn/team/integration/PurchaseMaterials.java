@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
@@ -17,6 +18,9 @@ import org.springframework.stereotype.Service;
 @ConditionalOnProperty(name="integration.real-test.enabled",havingValue="true")
 class PurchaseMaterials {
     static final String CREATE_PATH="/v2/basedata/material/create_materials";
+    static final String QUERY_PATH="/v2/basedata/bd_material/batchQuery";
+    static final String SUBMIT_PATH="/v2/basedata/bd_material/batchSubmit";
+    static final String AUDIT_PATH="/v2/basedata/bd_material/batchAudit";
     /** 外购件, so the created material can be referenced by purchasing documents. */
     static final String PURCHASED_MATERIAL_ATTR="10040";
 
@@ -47,6 +51,61 @@ class PurchaseMaterials {
         api.saveKingdee(CREATE_PATH,Map.of("reqData",request),
                 "PURCHASE_MATERIAL:"+approvalId+":"+lineNumber);
         return new Created(code,unit);
+    }
+
+    /**
+     * A merged material starts as a draft.  Purchasing documents can only use
+     * an audited, enabled material, so submit then audit it through the same
+     * base-data APIs a reviewer would use.  This also repairs the saved rule
+     * from an earlier attempt that created the material but had not activated it.
+     */
+    void ensureActive(String organization,String materialCode) throws Exception {
+        JsonNode row=find(organization,materialCode);
+        if(row==null) throw new IllegalStateException("未查到自动创建的物料: "+materialCode);
+        String status=row.path("status").asText();
+        if("A".equals(status)) {
+            submitOrAudit(SUBMIT_PATH,"提交",row);
+            row=find(organization,materialCode);
+            if(row==null) throw new IllegalStateException("物料提交后回查不到: "+materialCode);
+            status=row.path("status").asText();
+        }
+        if("B".equals(status)) {
+            submitOrAudit(AUDIT_PATH,"审核",row);
+            row=find(organization,materialCode);
+            if(row==null) throw new IllegalStateException("物料审核后回查不到: "+materialCode);
+            status=row.path("status").asText();
+        }
+        if(!"C".equals(status)) throw new IllegalStateException("自动创建的物料未审核通过: "+status);
+        if(!"1".equals(row.path("enable").asText()))
+            throw new IllegalStateException("自动创建的物料已审核但未启用: "+materialCode);
+    }
+
+    private JsonNode find(String organization,String materialCode) throws Exception {
+        for(int page=1;page<=1000;page++) {
+            JsonNode data=api.queryKingdee(QUERY_PATH,Map.of("data",Map.of(),"pageNo",page,"pageSize",100)).path("data");
+            JsonNode rows=data.path("rows");
+            if(!rows.isArray()) throw new IllegalStateException("物料查询未返回 rows");
+            for(JsonNode row:rows) {
+                if(organization.equals(row.path("org_number").asText())
+                        &&materialCode.equals(row.path("number").asText())) return row;
+            }
+            if(data.path("lastPage").asBoolean()||rows.isEmpty()) return null;
+        }
+        throw new IllegalStateException("物料查询分页超限");
+    }
+
+    private void submitOrAudit(String path,String action,JsonNode row) throws Exception {
+        String id=row.path("id").asText();
+        if(id.isBlank()) throw new IllegalStateException("金蝶物料缺少 id，不能"+action);
+        String key="PURCHASE_MATERIAL:"+id+":"+action;
+        // Base data submit/audit uses singular id (unlike purchase orders' ids array).
+        try {
+            api.saveKingdee(path,Map.of("data",Map.of("id",id)),key);
+        } catch(IllegalStateException singularFailure) {
+            String text=Objects.toString(singularFailure.getMessage(),"");
+            if(!text.contains("ids")&&!text.contains("id")&&!text.contains("必填")) throw singularFailure;
+            api.saveKingdee(path,Map.of("data",Map.of("ids",List.of(id))),key+":IDS_FALLBACK");
+        }
     }
 
     /** Deterministic per approval line, so an interrupted retry targets the same code. */

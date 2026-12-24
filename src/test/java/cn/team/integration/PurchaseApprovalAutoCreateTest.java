@@ -184,6 +184,7 @@ class PurchaseApprovalAutoCreateTest {
         poll.process("token",id,json.readTree("{\"instances\":{}}"));
 
         verify(materials).create("ORG",id,1,"不涉及仓库物品","双");
+        verify(materials).ensureActive("ORG",materialCode);
         ArgumentCaptor<Object> captured=ArgumentCaptor.forClass(Object.class);
         verify(api).saveKingdee(eq("/v2/pm/pm_purapplybill/add"),captured.capture(),anyString());
         JsonNode line=json.valueToTree(captured.getValue()).at("/data/0/billentry/0");

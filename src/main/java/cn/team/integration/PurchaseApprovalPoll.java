@@ -100,6 +100,13 @@ class PurchaseApprovalPoll {
             String org=mapped.organizationCode();
             if(org.isBlank()) throw new IllegalArgumentException("缺少组织映射");
             boolean strict="STRICT".equalsIgnoreCase(rule.path("lineMappingMode").asText("BASIC"));
+            if(!strict&&!PurchaseStockOutbound.involvesWarehouse(source)&&rule.path("autoMaterials").isArray()) {
+                for(JsonNode auto:rule.path("autoMaterials")) {
+                    String materialCode=auto.path("code").asText();
+                    if(materialCode.isBlank()) throw new IllegalArgumentException("自动创建物料映射缺少编码");
+                    materials.ensureActive(org,materialCode);
+                }
+            }
             String deliveryDate=Objects.toString(source.fields().get("expectedDeliveryDate"),"");
             List<Map<String,Object>> lines;
             if (strict) {
@@ -130,9 +137,22 @@ class PurchaseApprovalPoll {
             String payload=json.writeValueAsString(mapping);
             db.update("UPDATE sync_task SET request_payload=? WHERE id=?",payload,task);
             var headers=api.kingdeeHeaders();
-            JsonNode found=documents.saveAndReadback("/v2/pm/pm_purapplybill/add",
-                    Map.of("data",List.of(request)),no,()->find(headers,no),
-                    row->strict?PurchaseLineMapping.matches(row,request,json):PurchaseLineMapping.matchesBasic(row,request));
+            JsonNode found=find(headers,no);
+            if(found==null) {
+                Exception sendFailure=null;
+                try {
+                    api.saveKingdee("/v2/pm/pm_purapplybill/add",Map.of("data",List.of(request)),
+                            "PURCHASE_APPLICATION:"+id+":ADD");
+                } catch(Exception ex) {
+                    if(ex instanceof InterruptedException) Thread.currentThread().interrupt();
+                    sendFailure=ex;
+                }
+                found=find(headers,no);
+                if(found==null) throw sendFailure==null
+                        ? new IllegalStateException("采购申请单新增后回查不到") : sendFailure;
+            }
+            if(!(strict?PurchaseLineMapping.matches(found,request,json):PurchaseLineMapping.matchesBasic(found,request)))
+                throw new IllegalStateException("金蝶单据回查未匹配");
             db.update("""
                 INSERT INTO document_relation(instance_id,kingdee_organization_code,kingdee_form_id,document_no,kingdee_document_id,document_status)
                 VALUES(?,?,'pm_purapplybill',?,?,?) ON DUPLICATE KEY UPDATE document_status=VALUES(document_status),updated_at=CURRENT_TIMESTAMP
