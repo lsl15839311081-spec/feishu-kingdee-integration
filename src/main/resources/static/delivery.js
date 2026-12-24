@@ -67,10 +67,12 @@ function renderPurchaseApprovals(){
  const rows=purchaseApprovals.filter(x=>!search||String(x.serial_no||"").includes(search));el("approval-records").replaceChildren();
   const labels={VERIFIED:"已建单",WAITING_APPROVAL:"等待审批",NEEDS_MAPPING:"待配置映射",FAILED:"失败"};
   for(const x of rows){const row=document.createElement("tr");const first=td(row,"");const detail=document.createElement("button");detail.className="record-link";detail.textContent=x.serial_no||"未取得编号";detail.onclick=()=>openApproval({...x,approval_code:"D5E955E3-2E7A-4202-8963-C352F45AE7F5"});first.append(detail);td(row,approvalState(x.approval_status));
-   td(row,x.document_no?"已关联":labels[x.status]||x.status);
-   const docCell=td(row,x.document_no);
-   if(x.outbound_no){docCell.append(document.createElement("br"),document.createTextNode("领料出库 "+x.outbound_no));}
-   td(row,[x.last_error,x.outbound_error].filter(Boolean).join("；"));
+    td(row,x.document_no?"已关联":labels[x.status]||x.status);
+    const docCell=td(row,x.document_no);
+    if(x.purchase_order_no){docCell.append(document.createElement("br"),document.createTextNode("采购订单 "+x.purchase_order_no));}
+    if(x.purchase_receipt_no){docCell.append(document.createElement("br"),document.createTextNode("采购入库 "+x.purchase_receipt_no+(x.purchase_receipt_status==="B"?"（待审核）":x.purchase_receipt_status==="C"?"（已审核）":"")));}
+    if(x.outbound_no){docCell.append(document.createElement("br"),document.createTextNode("领料出库 "+x.outbound_no));}
+    td(row,[x.last_error,x.outbound_error,x.inbound_error].filter(Boolean).join("；"));
    const action=td(row,"");
    if(!x.document_no&&(x.status==="NEEDS_MAPPING"||x.status==="FAILED")){
     const b=document.createElement("button");b.className="record-link";b.textContent="配置测试映射";
@@ -92,7 +94,24 @@ function renderPurchaseApprovals(){
      finally{b.disabled=false;}
     };
     action.append(b);
-   }
+    }
+    if(x.document_no&&!x.involves_warehouse&&(!x.purchase_receipt_no||x.purchase_receipt_status==="A")&&x.inbound_status!=="PENDING"&&x.inbound_status!=="RUNNING"){
+     const b=document.createElement("button");b.className="record-link";
+     b.textContent=(x.inbound_status==="FAILED"||x.inbound_status==="NEEDS_MAPPING")?"重试采购入库流程":"生成采购订单及入库单";
+     b.onclick=async()=>{
+      b.disabled=true;el("approval-result").textContent="正在生成采购订单、采购入库单…";
+      try{
+       const response=await fetch("/api/delivery/catalog/approvals/"+encodeURIComponent(x.instance_id)+"/inbound",{method:"POST"});
+       const result=await response.json();
+       el("approval-result").textContent=result.success
+         ? "采购入库单已提交，等待人工审核："+((result.purchaseReceipt&&result.purchaseReceipt.billno)||"")
+         : "采购入库流程未完成："+(result.error||result.stage||"请查看任务记录");
+       await loadApprovals();await load();await loadCatalog();
+      }catch{el("approval-result").textContent="采购入库流程请求失败";}
+      finally{b.disabled=false;}
+     };
+     action.append(b);
+    }
    el("approval-records").append(row);}
   if(!rows.length){const row=document.createElement("tr");td(row,"没有符合条件的审批").colSpan=6;el("approval-records").append(row);}
 }

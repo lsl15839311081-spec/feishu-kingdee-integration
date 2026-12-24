@@ -164,6 +164,8 @@ class PurchaseApprovalAutoCreateTest {
         assertEquals(0,db.queryForObject("""
                 SELECT COUNT(*) FROM sync_task WHERE task_type='REAL_PURCHASE_OUTBOUND' AND instance_id=?
                 """,Integer.class,id));
+        assertEquals("PENDING",db.queryForObject("SELECT status FROM sync_task WHERE task_key=?",
+                String.class,PurchaseInboundFlow.TASK_KEY_PREFIX+id));
     }
 
     @Test void nonWarehouseBlankMaterialCodeAutoCreatesMaterialThenPurchaseApplication() throws Exception {
@@ -201,6 +203,8 @@ class PurchaseApprovalAutoCreateTest {
         assertEquals("双",auto.path("specification").asText());
         assertEquals("VERIFIED",db.queryForObject("SELECT status FROM sync_task WHERE task_key=?",
                 String.class,"REAL_PURCHASE:"+id));
+        assertEquals("PENDING",db.queryForObject("SELECT status FROM sync_task WHERE task_key=?",
+                String.class,PurchaseInboundFlow.TASK_KEY_PREFIX+id));
     }
 
     @Test void warehouseBlankMaterialCodeDoesNotAutoCreateMaterial() throws Exception {

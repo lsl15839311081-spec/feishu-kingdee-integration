@@ -69,8 +69,11 @@ public class EnterpriseApiClient {
     JsonNode kingdeeCall(String path,Map<String,String> headers,Object body) throws Exception {
         if(!path.matches("/v2/[A-Za-z0-9_/-]+")) throw new IllegalArgumentException("Invalid Kingdee API path");
         JsonNode result=post(kingdee+"/kapi"+path,body,headers);
-        if(!result.path("status").asBoolean())
-            throw new IllegalStateException("金蝶接口失败: "+result.path("errorCode").asText());
+        if(!result.path("status").asBoolean()) {
+            String message=result.path("message").asText("");
+            throw new IllegalStateException("金蝶接口失败: "+result.path("errorCode").asText()
+                    +(message.isBlank()?"":" - "+message));
+        }
         return result;
     }
 

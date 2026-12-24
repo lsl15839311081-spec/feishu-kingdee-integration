@@ -138,6 +138,7 @@ class PurchaseApprovalPoll {
                 VALUES(?,?,'pm_purapplybill',?,?,?) ON DUPLICATE KEY UPDATE document_status=VALUES(document_status),updated_at=CURRENT_TIMESTAMP
                 """,id,org,no,found.path("id").asText(),found.path("billstatus").asText());
             if(PurchaseStockOutbound.involvesWarehouse(source)) queueOutbound(id);
+            else queueInbound(id);
             finish(task,attempt,"VERIFIED",null,payload);
         } catch(IllegalArgumentException ex) {
             finish(task,attempt,"NEEDS_MAPPING",ex.getMessage(),null);
@@ -253,6 +254,14 @@ class PurchaseApprovalPoll {
             """,PurchaseStockOutbound.TASK_KEY_PREFIX+id,id);
     }
 
+    private void queueInbound(String id) {
+        db.update("""
+            INSERT INTO sync_task(task_key,instance_id,task_type,source_system,target_system,status,retry_count)
+            VALUES(?,?,'REAL_PURCHASE_INBOUND','FEISHU','KINGDEE','PENDING',0)
+            ON DUPLICATE KEY UPDATE task_key=VALUES(task_key)
+            """,PurchaseInboundFlow.TASK_KEY_PREFIX+id,id);
+    }
+
     private boolean reviewLinkedApproval(String id,JsonNode approval) throws Exception {
         String key="REAL_PURCHASE:"+id;
         String reason=null;
@@ -363,6 +372,11 @@ class PurchaseApprovalPoll {
                (SELECT MIN(r.document_no) FROM document_relation r WHERE r.instance_id=a.instance_id AND r.kingdee_form_id='im_otheroutbill') outbound_no,
                (SELECT o.status FROM sync_task o WHERE o.task_key=CONCAT('REAL_PURCHASE_OUTBOUND:',a.instance_id)) outbound_status,
                (SELECT o.last_error FROM sync_task o WHERE o.task_key=CONCAT('REAL_PURCHASE_OUTBOUND:',a.instance_id)) outbound_error,
+               (SELECT MIN(r.document_no) FROM document_relation r WHERE r.instance_id=a.instance_id AND r.kingdee_form_id='pm_purorderbill') purchase_order_no,
+               (SELECT MIN(r.document_no) FROM document_relation r WHERE r.instance_id=a.instance_id AND r.kingdee_form_id='im_purinbill') purchase_receipt_no,
+               (SELECT r.document_status FROM document_relation r WHERE r.instance_id=a.instance_id AND r.kingdee_form_id='im_purinbill' ORDER BY r.id DESC LIMIT 1) purchase_receipt_status,
+               (SELECT i.status FROM sync_task i WHERE i.task_key=CONCAT('REAL_PURCHASE_INBOUND:',a.instance_id)) inbound_status,
+               (SELECT i.last_error FROM sync_task i WHERE i.task_key=CONCAT('REAL_PURCHASE_INBOUND:',a.instance_id)) inbound_error,
                a.raw_payload raw_payload
             FROM approval_record a LEFT JOIN sync_task t ON t.task_key=CONCAT('REAL_PURCHASE:',a.instance_id)
             WHERE a.approval_code=? AND a.business_type='PROCUREMENT' ORDER BY a.created_at DESC
