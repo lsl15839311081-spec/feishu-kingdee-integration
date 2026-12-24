@@ -299,13 +299,13 @@ class PurchaseInboundFlow {
 
     /**
      * The published purchase-receipt batchSubmit operation in this tenant
-     * requires a singular id. That differs from purchase order batchSubmit,
-     * which uses the ids array and has already been exercised above.
+     * defines {@code id} as an Array&lt;Long&gt;. That differs from the purchase
+     * order batchSubmit contract, which uses {@code ids}.
      */
     private Map<String,Object> receiptSubmitBody(JsonNode row) {
         String id=row.path("id").asText();
         if(id.isBlank()) throw new IllegalStateException("采购入库单缺少 id");
-        return Map.of("data",Map.of("id",id));
+        return Map.of("data",Map.of("id",List.of(id)));
     }
 
     private JsonNode findDocument(String path,String billno) throws Exception {

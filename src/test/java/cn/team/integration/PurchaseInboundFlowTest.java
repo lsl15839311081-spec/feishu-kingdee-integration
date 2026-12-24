@@ -140,7 +140,7 @@ class PurchaseInboundFlowTest {
         assertEquals(0,new BigDecimal("10").compareTo(new BigDecimal(receiptEntry.path("priceandtax").asText())));
         ArgumentCaptor<Object> receiptSubmit=ArgumentCaptor.forClass(Object.class);
         verify(f.api()).saveKingdee(eq(PurchaseInboundFlow.RECEIPT_SUBMIT),receiptSubmit.capture(),anyString());
-        assertEquals("9002",json.valueToTree(receiptSubmit.getValue()).at("/data/id").asText());
+        assertEquals("9002",json.valueToTree(receiptSubmit.getValue()).at("/data/id/0").asText());
         verify(f.api(),times(5)).saveKingdee(anyString(),any(),anyString());
 
         assertEquals("VERIFIED",f.db().queryForObject("SELECT status FROM sync_task WHERE task_key=?",
