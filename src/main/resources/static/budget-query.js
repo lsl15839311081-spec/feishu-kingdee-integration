@@ -112,6 +112,19 @@ async function bqLoad() {
   bqShowState("正在加载预算范围…", "");
   try {
     const params = new URLSearchParams(window.location.search);
+    const loginError = params.get("loginError");
+    if (loginError) {
+      const messages = {
+        UNMAPPED: "您的飞书账号尚未在基础目录中匹配到人员，请联系管理员补充人员和部门映射。",
+        STATE: "飞书登录请求已失效，请重新从工作台入口打开。",
+        NO_CODE: "未收到飞书授权码，请重新从工作台入口打开。",
+        FAILED: "飞书身份验证暂时失败，请稍后重试。",
+        DISABLED: "飞书登录尚未启用。"
+      };
+      bq("bq-viewer").textContent = "飞书身份未确认";
+      bqShowState(messages[loginError] || "飞书身份验证失败，请重新打开预算查询。", "d-warn");
+      return;
+    }
     let viewerId = params.get("viewerId") || "";
     if (!viewerId) {
       try { viewerId = localStorage.getItem("bq.viewerId") || ""; } catch (_) {}
@@ -120,13 +133,17 @@ async function bqLoad() {
     const response = await fetch(url, {cache: "no-store"});
     if (!response.ok) throw Error(await bqError(response));
     const home = await response.json();
+    if (!home.demo && !home.viewer.resolved) {
+      window.location.assign("/api/delivery/d/budget-portal/oauth/login");
+      return;
+    }
     if (!viewerId && home.demo && home.identities && home.identities.length) {
       const first = home.identities[0].viewerId;
       try { localStorage.setItem("bq.viewerId", first); } catch (_) {}
       return bqLoad();
     }
     bqRender(home);
-    if (viewerId) {
+    if (viewerId && home.demo) {
       try { history.replaceState(null, "", "?viewerId=" + encodeURIComponent(viewerId)); } catch (_) {}
     }
   } catch (error) {

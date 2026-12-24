@@ -77,6 +77,16 @@ public class BudgetPortalService {
         return resolveViewer(foundation.current().data(), viewerId);
     }
 
+    /** Matches the Feishu OAuth identity (user_id or open_id) to an explicitly mapped directory person. */
+    public Optional<String> matchViewerId(String... feishuIds) throws Exception {
+        if (feishuIds == null) return Optional.empty();
+        Set<String> candidates = Arrays.stream(feishuIds).filter(Objects::nonNull)
+                .map(String::trim).filter(value -> !value.isEmpty()).collect(Collectors.toSet());
+        if (candidates.isEmpty()) return Optional.empty();
+        return foundation.current().data().people().stream().map(FoundationMappings.Person::feishuId)
+                .filter(candidates::contains).findFirst();
+    }
+
     public Home home(String viewerId) throws Exception {
         FoundationMappings.Directory directory = foundation.current().data();
         Viewer viewer = resolveViewer(directory, viewerId);

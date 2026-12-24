@@ -152,4 +152,12 @@ class BudgetPortalServiceTest {
                 "", false, "mock");
         assertThat(disabled.home(null).identities()).isEmpty();
     }
+
+    @Test
+    void oauthIdentityMatchesDirectoryByUserIdOrOpenId() throws Exception {
+        assertThat(portal.matchViewerId("u-dept")).contains("u-dept");
+        assertThat(portal.matchViewerId("ou-not-used", "u-admin")).contains("u-admin");
+        assertThat(portal.matchViewerId("someone-else")).isEmpty();
+        assertThat(portal.matchViewerId((String[]) null)).isEmpty();
+    }
 }

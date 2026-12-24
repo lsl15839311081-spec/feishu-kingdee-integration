@@ -12,6 +12,7 @@
   - `POST /check`：带身份的范围校验
 - 数据源仍是 `BudgetBalanceCatalog` / `BudgetService`（当前为 Mock 预算）。
 - 页面顶部明确标注“Mock 模拟数据”和“演示身份”；演示身份不是飞书登录。
+- 已实现飞书网页应用免登代码路径（默认关闭，见下文配置）。
 
 ## 范围和角色
 
@@ -38,6 +39,30 @@ integration.budget.portal.admin-viewer-ids=58922bdd
 - 现有 `/api/delivery/d/budget/balances|query|check` 仍是管理页使用的全量接口，没有登录保护；
   对外提供预算查询前必须隔离/保护这些管理接口，不能只靠新页面隐藏按钮。
 
+## 飞书网页应用免登配置
+
+以下配置默认关闭，未开启前页面走演示身份：
+
+```properties
+integration.budget.portal.demo=false
+integration.budget.portal.feishu-login.enabled=true
+integration.budget.portal.feishu-login.app-id=cli_xxx
+integration.budget.portal.feishu-login.app-secret-file=/path/to/feishu-app-secret
+integration.budget.portal.feishu-login.redirect-uri=https://你的域名/api/delivery/d/budget-portal/oauth/callback
+```
+
+- `app-secret-file` 是纯文本应用密钥文件，建议权限只允许服务账号读取。
+- 飞书开发者后台的网页应用需要配置同一个重定向地址；默认授权地址使用
+  `accounts.feishu.cn`，API 使用 `open.feishu.cn`，可用
+  `integration.budget.portal.feishu-login.authorize-base` / `api-base` 覆盖。
+- 可选 `integration.budget.portal.feishu-login.scope`。
+- 开启后：访问 `/budget-query.html` → 未登录时跳 `/api/delivery/d/budget-portal/oauth/login`
+  → 飞书授权回调 → 用 `code` 换 `user_access_token` → `/authen/v1/user_info` 取
+  `user_id/open_id` → 与基础目录人员的 `feishuId` 匹配 → 写入服务端会话。
+- 登录开启时 `home/query/check` 只用会话中的 identity，**忽略**前端传的 `viewerId`；
+  访客/伪造请求拿不到任何预算。回调没有匹配到基础目录人员时显示“未匹配到人员”，不授予全量。
+- 会话超时或登录失败会重新跳授权；`loginError=UNMAPPED|STATE|NO_CODE|FAILED` 会显示提示。
+
 ## 当前部门数据不全时的行为
 
 线上基础目录目前只有 1 个测试部门和 1 个人员，部门 `code=2026001`；
@@ -53,8 +78,10 @@ Mock 预算的部门维度是 `DEPT001`，还没有确认的编码对应关系�
 ## 飞书工作台接入
 
 1. 先把本页面部署到飞书工作台可访问的 HTTPS 地址（当前本地地址仅用于验证）。
-2. 在飞书开放平台创建/配置企业自建应用的“网页应用”，主页地址指向 `/budget-query.html`。
-3. 接入飞书网页应用免登（获取当前用户身份，后端映射到基础目录人员）。
-4. 替换演示身份入口和 `viewerId` 参数，关闭 `integration.budget.portal.demo`，再配置管理员白名单。
+2. 在飞书开放平台创建/配置企业自建应用的“网页应用”，主页地址指向 `/budget-query.html`，
+   重定向地址指向 `/api/delivery/d/budget-portal/oauth/callback`。
+3. 按上节配置飞书免登，关闭 `integration.budget.portal.demo`。
+4. 配置管理员白名单。
 
-在飞书免登和真实接口完成前，这个入口只能作为内部演示，不具备生产级防越权能力。
+免登代码路径已实现并有本地假飞书 HTTP 测试；**尚未在真实飞书应用上验证**，
+因为还需管理员配置网页应用与回调地址。真实接口与部门编码补齐前，这个入口仍只能作为内部演示。
