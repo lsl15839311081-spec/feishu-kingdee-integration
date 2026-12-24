@@ -151,6 +151,11 @@ class RealBusinessDispatch {
         // The existing purchase worker owns the real write path and its task journal.
         if (business==Business.PROCUREMENT) return;
         String id=approval.path("instance_code").asText();
+        String key="REAL_BUSINESS:"+id;
+        if (business==Business.ASSET) {
+            var already=db.queryForList("SELECT status FROM sync_task WHERE task_key=?",key);
+            if (!already.isEmpty() && "VERIFIED".equals(already.getFirst().get("status"))) return;
+        }
         Outcome outcome;
         try {
             outcome=preview(approval,business);
@@ -172,7 +177,6 @@ class RealBusinessDispatch {
         } catch (Exception ex) {
             outcome=new Outcome("FAILED","业务验证失败: "+ex.getClass().getSimpleName(),Map.of());
         }
-        String key="REAL_BUSINESS:"+id;
         String payload=json.writeValueAsString(outcome.result());
         var prior=db.queryForList("SELECT status,last_error,request_payload FROM sync_task WHERE task_key=?",key);
         if (!prior.isEmpty() && Objects.equals(prior.getFirst().get("status"),outcome.stage())
