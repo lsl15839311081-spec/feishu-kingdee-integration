@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.MissingNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -12,6 +13,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.slf4j.Logger;
@@ -41,6 +43,12 @@ final class RealPaymentKingdee {
     record Result(String number, String type, String id, boolean billStatus, Readback readback) {}
     record Readback(String billno, String billstatus, String trdbillno, BigDecimal approvalamount) {}
 
+    static final class AmountMismatch extends IllegalStateException {
+        AmountMismatch() {
+            super("Kingdee payment amount differs. Manual review required.");
+        }
+    }
+
     private final EnterpriseApiClient approvalApi;
     private final ObjectMapper json;
     private final Function<JsonNode, Transport> connect;
@@ -52,7 +60,11 @@ final class RealPaymentKingdee {
     }
 
     RealPaymentKingdee(ObjectMapper json, Function<JsonNode, Transport> connect) {
-        this.approvalApi = null;
+        this(null, json, connect);
+    }
+
+    RealPaymentKingdee(EnterpriseApiClient approvalApi, ObjectMapper json, Function<JsonNode, Transport> connect) {
+        this.approvalApi = approvalApi;
         this.json = json;
         this.connect = connect;
     }
@@ -85,6 +97,20 @@ final class RealPaymentKingdee {
         run(payment, approvalApi.config(CONFIG_FILE), ignored -> {});
     }
 
+    Result pushDraft(Models.DocumentRequest document) throws Exception {
+        if (document.businessType() != Models.Business.PAYMENT || document.lines().size() != 1) {
+            throw new IllegalArgumentException("A single-line payment is required");
+        }
+        var config = approvalApi.config(CONFIG_FILE);
+        var organizations = config.path("organizations");
+        // A pre-existing configuration with one organization already has an unambiguous default.
+        String orgCode = !config.has("defaultOrgCode") && organizations.isObject() && organizations.size() == 1
+                ? organizations.fieldNames().next() : requiredValue(config, "defaultOrgCode");
+        var payment = new Payment(document.instanceId(), amount(document),
+                config.path("defaultPayeeType").asText("bos_user"), "", orgCode);
+        return run(payment, config, ignored -> {});
+    }
+
     Result run(Payment payment, JsonNode config, Consumer<ObjectNode> printRequest) throws Exception {
         // Validate the entire request contract before authentication or any ERP call.
         var request = saveRequest(payment, config);
@@ -104,7 +130,7 @@ final class RealPaymentKingdee {
             throw new IllegalArgumentException("Payment amount must be positive");
         }
         String number = payment.billNumber() == null
-                ? requiredValue(config, "billNumberPrefix") + source : payment.billNumber();
+                ? generatedNumber(requiredValue(config, "billNumberPrefix"), source) : payment.billNumber();
         validateNumber(number);
 
         var org = config.path("organizations").path(payment.orgCode());
@@ -170,9 +196,10 @@ final class RealPaymentKingdee {
         boolean replay = !previous.isMissingNode();
         String previousId = null;
         if (replay) {
+            requireAmount(previous, payment.amount());
             previousId = requiredValue(previous, "id");
-            if (!"A".equals(previous.path("billstatus").asText()) || !sameAmount(previous, payment.amount())) {
-                throw new IllegalStateException("Existing payment differs or is not a draft. Manual review required.");
+            if (!"A".equals(previous.path("billstatus").asText())) {
+                throw new IllegalStateException("Existing payment is not a draft. Manual review required.");
             }
             var existingEntries = previous.path("entry");
             if (existingEntries.isArray() && (existingEntries.size() != 1
@@ -201,12 +228,12 @@ final class RealPaymentKingdee {
         }
         var row = query(transport, QUERY_SOURCE, "trdbillno", payment.source());
         if (!number.equals(row.path("billno").asText()) || !"A".equals(row.path("billstatus").asText())
-                || !sameAmount(row, payment.amount())
                 || !id.equals(row.path("id").asText())) {
             throw new IllegalStateException("Saved payment could not be confirmed as the expected draft.");
         }
+        var confirmedAmount = requireAmount(row, payment.amount());
         var readback = new Readback(row.path("billno").textValue(), row.path("billstatus").textValue(),
-                row.path("trdbillno").textValue(), new BigDecimal(row.path("approvalamount").asText()));
+                row.path("trdbillno").textValue(), confirmedAmount);
         return new Result(number, type, id, result.path("billStatus").booleanValue(), readback);
     }
 
@@ -362,6 +389,28 @@ final class RealPaymentKingdee {
         if (!number.matches("[A-Za-z0-9_-]{1,20}")) {
             throw new IllegalArgumentException("Kingdee bill number must be 1–20 ASCII letters, digits, underscores or hyphens");
         }
+    }
+
+    private static String generatedNumber(String prefix, String source) {
+        String number = prefix + source;
+        if (number.length() <= 20) return number;
+        if (prefix.length() > 8) {
+            throw new IllegalArgumentException("Bill number prefix must leave room for a shortened Feishu instance code");
+        }
+        // Keep the full Feishu code in trdbillno. The bill-number lookup guards against collisions.
+        String suffix = UUID.nameUUIDFromBytes(source.getBytes(StandardCharsets.UTF_8)).toString().replace("-", "");
+        return prefix + suffix.substring(0, 20 - prefix.length());
+    }
+
+    private static BigDecimal requireAmount(JsonNode row, BigDecimal expected) {
+        BigDecimal actual;
+        try {
+            actual = new BigDecimal(row.path("approvalamount").asText());
+        } catch (NumberFormatException invalid) {
+            throw new IllegalStateException("Invalid Kingdee payment amount", invalid);
+        }
+        if (actual.compareTo(expected) != 0) throw new AmountMismatch();
+        return actual;
     }
 
     private static boolean sameAmount(JsonNode row, BigDecimal amount) {

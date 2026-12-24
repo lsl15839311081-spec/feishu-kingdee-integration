@@ -66,7 +66,7 @@ class CommonDeliveryApi {
 
     @PostMapping("/approvals/{instanceId}/finance-check")
     Map<String, String> pushFinance(@PathVariable String instanceId) throws Exception {
-        return capture.pushExpense(instanceId).response();
+        return capture.pushFinance(instanceId).response();
     }
 
     @GetMapping("/approvals/{instanceId}/finance-check")

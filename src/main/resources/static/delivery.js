@@ -122,7 +122,7 @@ const financeCheckLabels = {
  KINGDEE_TEST_ACCOUNT_REQUIRED: "待配置金蝶测试账套地址",
  MAPPING_PENDING: "待配置飞书字段映射",
  INVALID_FIELDS: "飞书字段缺失或格式不符",
- PAYMENT_FIELDS_MAPPED: "飞书字段已核验 · 待接金蝶付款申请接口",
+ PAYMENT_FIELDS_MAPPED: "飞书字段已核验 · 待配置金蝶付款接口",
  MATCHED: "金蝶金额已核对",
  PUSHED_CREATED: "建单回查成功",
  PUSHED_ALREADY: "已推送金蝶 · 复用单据",
@@ -165,7 +165,7 @@ function renderCommonApprovals() {
   const approved = x.approval_status === "APPROVED";
   if (finance && (approved || x.finance_state)) {
    const local = financeChecks.get(x.instance_id);
-   const status = local?.pending || !x.finance_state ? local :
+   const status = local?.pending || !x.finance_state || (activeModule === "PAYMENT" && local) ? local :
     {state:x.finance_state, documentNo:x.finance_document_no, invoiceStatus:x.finance_invoice_status};
    const label = document.createElement("span");
    const documentNo = status?.documentNo;
@@ -176,13 +176,17 @@ function renderCommonApprovals() {
    if (status?.invoiceStatus === "INVOICE_SKIPPED") label.textContent += " · 无发票号，已跳过查重";
    sync.replaceChildren(label);
    if (approved) {
-    const check = document.createElement("button");
-    check.className = "record-link";
-    const push = activeModule === "EXPENSE";
-    check.textContent = push ? "检查并推送" : "核验字段";
-    check.disabled = status?.pending === true;
-    check.onclick = () => checkFinanceAmount(x.instance_id, push);
-    sync.append(" ", check);
+    const actions = activeModule === "PAYMENT"
+     ? [["核验字段", false], ["检查并推送", true]]
+     : [["检查并推送", true]];
+    for (const [text, push] of actions) {
+     const check = document.createElement("button");
+     check.className = "record-link";
+     check.textContent = text;
+     check.disabled = status?.pending === true;
+     check.onclick = () => checkFinanceAmount(x.instance_id, push);
+     sync.append(" ", check);
+    }
    }
   }
   td(row, x.updated_at ? new Date(x.updated_at).toLocaleString("zh-CN") : "—");

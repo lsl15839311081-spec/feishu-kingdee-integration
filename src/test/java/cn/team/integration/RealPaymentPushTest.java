@@ -1,0 +1,211 @@
+package cn.team.integration;
+
+import cn.team.integration.business.finance.FinanceService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
+
+import static cn.team.integration.RealPaymentKingdee.QUERY_NUMBER;
+import static cn.team.integration.RealPaymentKingdee.QUERY_SOURCE;
+import static cn.team.integration.RealPaymentKingdee.SAVE;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+
+class RealPaymentPushTest {
+    private static final String INSTANCE = "MOCK-PAYMENT";
+    private static final String NUMBER = "FKSQ-MOCK-PAYMENT";
+    private final ObjectMapper json = new ObjectMapper();
+    private final EnterpriseApiClient api = mock(EnterpriseApiClient.class);
+    private final RealPaymentKingdee.Transport kingdee = mock(RealPaymentKingdee.Transport.class);
+    private EmbeddedDatabase database;
+    private JdbcTemplate db;
+    private CommonDeliveryApi delivery;
+    private ObjectNode approval;
+
+    @BeforeEach
+    void setup() throws Exception {
+        database = new EmbeddedDatabaseBuilder().setType(EmbeddedDatabaseType.H2)
+                .setName(UUID.randomUUID() + ";MODE=MySQL")
+                .addScripts("schema.sql", "schema-base.sql").build();
+        db = new JdbcTemplate(database);
+        var finance = new FinanceService(null);
+        var payment = new RealPaymentKingdee(api, json, ignored -> kingdee);
+        var capture = new RealApprovalCapture(api, db, json, finance, "PURCHASE", payment);
+        delivery = new CommonDeliveryApi(null, capture, api, finance, null, null, json);
+
+        approval = (ObjectNode) json.readTree(Path.of("examples/simulated-approval-samples/payment.json").toFile())
+                .path("details");
+        when(api.readApproval(INSTANCE)).thenReturn(approval);
+        when(api.config("finance-preview.json")).thenReturn(json.createObjectNode());
+        var config = json.createObjectNode().put("defaultOrgCode", "org.test")
+                .put("billNumberPrefix", "FKSQ-").put("applyCause", "付款申请");
+        var ref = json.createObjectNode().put("id", "100").put("masterid", "100")
+                .put("number", "org.test").put("name", "Fixture").put("simplename", "Fixture");
+        config.putObject("organizations").set("org.test", ref);
+        config.set("billType", ref.deepCopy());
+        config.set("currency", ref.deepCopy().put("sign", "¥").put("isshowsign", false)
+                .put("priceprecision", 2).put("amtprecision", 2));
+        config.putObject("payeeBindings").putObject("bos_user").put("codeField", "e_testpayee");
+        when(api.config("payment-kingdee.json")).thenReturn(config);
+    }
+
+    @AfterEach
+    void closeDatabase() {
+        database.shutdown();
+    }
+
+    @Test
+    void createsDraftAndPersistsOnlyAfterSourceReadback() throws Exception {
+        when(kingdee.post(eq(QUERY_SOURCE), any())).thenReturn(empty(), found(INSTANCE, NUMBER, "1"));
+        when(kingdee.post(eq(QUERY_NUMBER), any())).thenReturn(empty());
+        when(kingdee.post(eq(SAVE), any())).thenReturn(saved(NUMBER, "Add"));
+
+        assertEquals(Map.of("state", "PUSHED_CREATED", "documentNo", NUMBER), delivery.pushFinance(INSTANCE));
+        assertStored(INSTANCE, "PUSHED_CREATED", NUMBER, null);
+        var payload = ArgumentCaptor.forClass(ObjectNode.class);
+        var order = inOrder(kingdee);
+        order.verify(kingdee).post(eq(QUERY_SOURCE), any());
+        order.verify(kingdee).post(eq(QUERY_NUMBER), any());
+        order.verify(kingdee).post(eq(SAVE), payload.capture());
+        order.verify(kingdee).post(eq(QUERY_SOURCE), any());
+        verifyNoMoreInteractions(kingdee);
+        var request = payload.getValue();
+        assertEquals(INSTANCE, request.at("/data/trdbillno").asText());
+        assertEquals("org.test", request.at("/data/applyorg_number").asText());
+        assertEquals("bos_user", request.at("/data/entry/0/e_rectunittype").asText());
+        assertTrue(request.at("/data/entry/0/e_testpayee").isMissingNode());
+        assertFalse(request.toString().contains("MOCK-BANK-ACCOUNT-001"));
+    }
+
+    @Test
+    void reusesAnExistingDraftNumberAndPersistsAlreadyPushed() throws Exception {
+        String existing = "FKSQ-EXISTING";
+        when(kingdee.post(eq(QUERY_SOURCE), any())).thenReturn(found(INSTANCE, existing, "1"));
+        when(kingdee.post(eq(SAVE), any())).thenReturn(saved(existing, "Update"));
+
+        assertEquals(Map.of("state", "PUSHED_ALREADY", "documentNo", existing), delivery.pushFinance(INSTANCE));
+        assertStored(INSTANCE, "PUSHED_ALREADY", existing, null);
+        var payload = ArgumentCaptor.forClass(ObjectNode.class);
+        var order = inOrder(kingdee);
+        order.verify(kingdee).post(eq(QUERY_SOURCE), any());
+        order.verify(kingdee).post(eq(SAVE), payload.capture());
+        order.verify(kingdee).post(eq(QUERY_SOURCE), any());
+        verifyNoMoreInteractions(kingdee);
+        assertEquals(existing, payload.getValue().at("/data/billno").asText());
+    }
+
+    @Test
+    void amountMismatchPersistsAndStopsBeforeAnySave() throws Exception {
+        when(kingdee.post(eq(QUERY_SOURCE), any())).thenReturn(found(INSTANCE, NUMBER, "2"));
+
+        assertEquals(Map.of("state", "AMOUNT_MISMATCH"), delivery.pushFinance(INSTANCE));
+        assertStored(INSTANCE, "AMOUNT_MISMATCH", null, null);
+        verify(kingdee).post(eq(QUERY_SOURCE), any());
+        verifyNoMoreInteractions(kingdee);
+    }
+
+    @Test
+    void unconfirmedSavePersistsFailureAndAcceptsARetry() throws Exception {
+        when(kingdee.post(eq(QUERY_SOURCE), any())).thenReturn(empty(), empty(), found(INSTANCE, NUMBER, "1"));
+        when(kingdee.post(eq(QUERY_NUMBER), any())).thenReturn(empty());
+        when(kingdee.post(eq(SAVE), any())).thenReturn(saved(NUMBER, "Add"), saved(NUMBER, "Update"));
+
+        assertEquals(Map.of("state", "PUSH_FAILED", "errorType", "IllegalStateException"), delivery.pushFinance(INSTANCE));
+        assertStored(INSTANCE, "PUSH_FAILED", null, "IllegalStateException");
+        assertEquals(Map.of("state", "PUSHED_ALREADY", "documentNo", NUMBER), delivery.pushFinance(INSTANCE));
+        assertStored(INSTANCE, "PUSHED_ALREADY", NUMBER, null);
+    }
+
+    @Test
+    void transportFailurePersistsOnlyTheExceptionType() throws Exception {
+        when(kingdee.post(eq(QUERY_SOURCE), any())).thenThrow(new IOException("Synthetic transport error"));
+
+        assertEquals(Map.of("state", "PUSH_FAILED", "errorType", "IOException"), delivery.pushFinance(INSTANCE));
+        assertStored(INSTANCE, "PUSH_FAILED", null, "IOException");
+        verify(kingdee).post(eq(QUERY_SOURCE), any());
+        verifyNoMoreInteractions(kingdee);
+    }
+
+    @Test
+    void refusesToWriteAnUnapprovedPayment() throws Exception {
+        approval.put("status", "PENDING");
+
+        assertEquals(Map.of("state", "INVALID_FIELDS"), delivery.pushFinance(INSTANCE));
+        verifyNoInteractions(kingdee);
+    }
+
+    @Test
+    void shortensTheBillNumberButPreservesTheFullFeishuSource() throws Exception {
+        String source = "A1B2C3D4-1234-5678-90AB-1234567890AB";
+        approval.put("instance_code", source);
+        when(api.readApproval(source)).thenReturn(approval);
+        var saveRequest = ArgumentCaptor.forClass(ObjectNode.class);
+        when(kingdee.post(eq(QUERY_NUMBER), any())).thenReturn(empty());
+        when(kingdee.post(eq(SAVE), saveRequest.capture())).thenAnswer(call ->
+                saved(saveRequest.getValue().at("/data/billno").asText(), "Add"));
+        when(kingdee.post(eq(QUERY_SOURCE), any())).thenReturn(empty()).thenAnswer(call ->
+                found(source, saveRequest.getValue().at("/data/billno").asText(), "1"));
+
+        var result = delivery.pushFinance(source);
+        assertEquals("PUSHED_CREATED", result.get("state"));
+        assertTrue(result.get("documentNo").matches("FKSQ-[0-9a-f]{15}"));
+        assertEquals(source, saveRequest.getValue().at("/data/trdbillno").asText());
+        assertStored(source, "PUSHED_CREATED", result.get("documentNo"), null);
+    }
+
+    private ObjectNode response() {
+        var response = json.createObjectNode().put("errorCode", "0").put("status", true);
+        response.putObject("data");
+        return response;
+    }
+
+    private ObjectNode empty() {
+        var response = response();
+        ((ObjectNode) response.path("data")).put("totalCount", 0).putArray("rows");
+        return response;
+    }
+
+    private ObjectNode found(String source, String number, String amount) {
+        var response = response();
+        ((ObjectNode) response.path("data")).put("totalCount", 1).putArray("rows").addObject()
+                .put("id", "42").put("billno", number).put("trdbillno", source)
+                .put("billstatus", "A").put("approvalamount", amount);
+        return response;
+    }
+
+    private ObjectNode saved(String number, String type) {
+        var response = response();
+        ((ObjectNode) response.path("data")).put("successCount", "1").putArray("result").addObject()
+                .put("number", number).put("id", "42").put("billStatus", true).put("type", type);
+        return response;
+    }
+
+    private void assertStored(String source, String state, String number, String errorType) {
+        var row = db.queryForMap("""
+                SELECT push_state,document_no,error_type FROM finance_push_status WHERE instance_id=?
+                """, source);
+        assertEquals(state, row.get("push_state"));
+        assertEquals(number, row.get("document_no"));
+        assertEquals(errorType, row.get("error_type"));
+    }
+}

@@ -5,7 +5,9 @@
   "username": "",
   "accountId": "",
   "billNumberPrefix": "FKSQ-",
-  "applyCause": "",
+  "applyCause": "付款申请",
+  "defaultOrgCode": "ryhk.test",
+  "defaultPayeeType": "bos_user",
   "organizations": {
     "ryhk.test": {"id": "", "masterid": "", "number": "ryhk.test", "name": "", "simplename": ""}
   },
