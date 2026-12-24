@@ -140,6 +140,8 @@
 
 ### 费用报销自动暂存联调
 
+仓库默认配置已包含综合报销和会议／培训的测试账套暂存参数与费用项目映射。测试环境的 `finance-preview.json` 只需填写要覆盖的字段。对象按键递归合并，数组和其他值整体覆盖。差旅仍需配置自己的模板规则。
+
 在测试环境的 `finance-preview.json` 中，为允许暂存的差旅、会议／培训或综合报销模板添加 `kingdeeDraft`。填写 `draftStatus: "A"`、`draftOnlyConfirmed: true`、`uniqueSourceConfirmed: true` 及已核实的 `applier_number` 和 `costcompany_number`。申请人和公司取模板配置，应与该模板实际覆盖的审批一致。业务日期取映射后的 `applicationDate`，也可在本地配置填写 `bizdate`。摘要与报销金额取自审批，费用项目编码来自 `kingdeeReadback.expenseItems.sourceNameToCode`。不含税金额取明细的 `amountExcludingTax`。确认报销明细不含税时，可在本地配置启用 `noTaxConfirmed`。费用承担部门由金蝶按申请人带出。
 
 
