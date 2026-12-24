@@ -110,7 +110,7 @@
 
 ### 金蝶只读查询联调
 
-模板规则可以配置 `kingdeeReadback`。其中 `expenseItems` 使用审批明细的费用类型或项目名称查编码，`payees` 使用其同级的 `testPayeeName` 查询测试收款方，`documents` 查是否已有对应飞书审批的单据并校验状态。各查询独立启用。已确认历史发票查询契约后，可配置 `invoiceHistory`，把 `inputFields.invoiceNumber` 指向查询请求中的票号字段，把 `invoiceNumberPointer` 指向返回的票号。若可返回原飞书审批编号，可配置 `sourcePointer` 允许同一审批重跑。该查询需要已识别或已确认的票号，只读查重。
+模板规则可以配置 `kingdeeReadback`。其中 `payees` 使用其同级的 `testPayeeName` 查询测试收款方，`documents` 查是否已有对应飞书审批的单据并校验状态。各查询独立启用。已确认历史发票查询契约后，可配置 `invoiceHistory`，把 `inputFields.invoiceNumber` 指向查询请求中的票号字段，把 `invoiceNumberPointer` 指向返回的票号。若可返回原飞书审批编号，可配置 `sourcePointer` 允许同一审批重跑。该查询需要已识别或已确认的票号，只读查重。
 
 交付页在已通过的费用报销记录旁提供「核对金额」。它只读取飞书审批和金蝶测试账套，并要求金蝶返回的来源编号与该审批一致。查询契约可直接按来源编号过滤，也可配置 `inputFields.billNumber`，按飞书实例 UUID 转成的固定 27 位单号过滤。后者的暂存契约通过 `headerFields.billNumber` 写入 `/data/0/billno`，通过 `headerFields.source` 写入 `/data/0/trdbizno`。查询需返回 `billno`、`trdbizno`、`billstatus` 和 `reimburseamount`，并校验结果总数。用金蝶内置测试面板已验证同格式的一元草稿可保存，回查返回唯一记录、原始来源编号和暂存状态。
 
@@ -134,19 +134,44 @@
 
 ### 会议／培训费用项目
 
-真实查询契约确认后，可在会议／培训模板的 `kingdeeReadback.expenseItems` 加 `"sourceNameToCode": {"其它": "REPLACE_WITH_VERIFIED_EXPENSE_CODE"}`，并添加 `inputFields.code` 指向金蝶查询请求的编码字段。程序会按编码回查，确认唯一匹配后才把 `expenseItemCode` 写进准备好的明细，并保留原费用名称。配置了映射时，未列出的费用名称会停止处理。金蝶查询仍需在测试环境验证。
+在各费用报销模板的 `kingdeeReadback.expenseItems.sourceNameToCode` 中，将飞书费用类型或项目名称映射到财务核实过的金蝶编码。程序使用精确的名称映射填充 `expenseItemCode`，缺少映射时拒绝暂存。
 
 金蝶测试账套的费用报销回查使用 `b_finance_test_bill_query_trd`，以飞书审批编号作为 `trdbizno`，并核对单号、状态和金额。旧审批数据缺少审批编号时使用实例 ID。已存在且核对通过的单据直接复用。保存超时后先回查，查不到时返回「未确认」。该流程每次最多发起一次保存。
 
-### 首笔会议／培训暂存联调
+### 费用报销自动暂存联调
 
-以示例中的 `kingdeeDraft` 配置指定一笔测试审批，并填写已核实的申请人工号和费用承担公司编码。业务日期取映射后的 `applicationDate`，也可在本地配置填写 `bizdate`。摘要与报销金额取自审批，费用项目编码由 `kingdeeReadback.expenseItems` 校验。不含税金额取明细的 `amountExcludingTax`。确认该审批的报销明细不含税时，可在本地配置启用 `noTaxConfirmed`。费用承担部门由金蝶按申请人带出。
+在测试环境的 `finance-preview.json` 中，为允许暂存的差旅、会议／培训或综合报销模板添加 `kingdeeDraft`。填写 `draftStatus: "A"`、`draftOnlyConfirmed: true`、`uniqueSourceConfirmed: true` 及已核实的 `applier_number` 和 `costcompany_number`。申请人和公司取模板配置，应与该模板实际覆盖的审批一致。业务日期取映射后的 `applicationDate`，也可在本地配置填写 `bizdate`。摘要与报销金额取自审批，费用项目编码来自 `kingdeeReadback.expenseItems.sourceNameToCode`。不含税金额取明细的 `amountExcludingTax`。确认报销明细不含税时，可在本地配置启用 `noTaxConfirmed`。费用承担部门由金蝶按申请人带出。
 
-单次联调启动时传入 `--integration.real-test.finance-save-draft=true`。程序只在金蝶测试账套为指定的人民币会议／培训审批调用 `b_finance_test_bill_save`。保存前后按来源编号回查，新暂存成功后再用 `b_finance_test_bill_query` 按返回单号核对。真实配置留在测试环境。
 
-要从审批采集触发暂存，在测试环境的凭据目录配置 `finance-preview.json`，并给应用增加 `--integration.real-test.finance-auto-save-draft=true`。采集到已通过的费用报销审批后，程序对配置允许的会议／培训样单执行同一套校验、暂存和回查。手动刷新与定时采集共用该流程。交付页的「核对金额」继续执行只读回查。
+```json
+{
+  "kingdeeDraft": {
+    "path": "/v2/bo13/em/er_dailyreimbursebill/b_finance_test_bill_save",
+    "draftStatus": "A",
+    "sourcePointer": "/data/trdbizno",
+    "applier_number": "",
+    "costcompany_number": "",
+    "bizdate": "",
+    "noTaxConfirmed": false,
+    "uniqueSourceConfirmed": true,
+    "draftOnlyConfirmed": true
+  },
+  "kingdeeReadback": {
+    "expenseItems": {
+      "sourceNameToCode": {
+        "<飞书费用名称>": "<已核实的金蝶费用项目编码>"
+      }
+    }
+  },
+  "invoiceNumberControlIds": ["<发票号码文本控件 ID>"]
+}
+```
 
-合入公共分发服务后，finance-auto-save-draft 开关与单笔配置 dispatchEnabled 均由 RealBusinessDispatch 处理，避免审批接收服务重复触发写入。需同时配置 allowedInstance、organizationCode、formId、已核实的费用项目映射、建单及查单契约。测试默认关闭自动写入，回查与支付字段校验支持只读使用。
+
+配置 `invoiceAttachmentControlIds` 和允许的附件域名以启用 OCR，或通过 `invoiceNumberControlIds` 配置发票号码文本控件。已填写的票号总是检查本地登记表，跨审批复用同一票号会阻止暂存。配置 `kingdeeReadback.invoiceHistory` 后追加金蝶历史查询。未上传发票且未填写票号时，建单后显示「无发票号，已跳过查重」。上传了发票但无法识别票号时，暂存会被拦截。飞书填单界面的提交拦截还需要接入提交前校验。
+
+启用 `--integration.real-test.finance-auto-save-draft=true` 后，定时采集和「读取审批」会自动推送。交付页「检查并推送」可以手动触发，同一实例在 60 秒内复用上次结果。单次启动联调需要显式传入 `--integration.real-test.finance-save-draft=true` 才会暂存。已通过且配置了暂存的人民币报销先按来源编号查询，已存在且金额匹配则复用。新单通过发票和字段校验后，调用 `b_finance_test_bill_save` 暂存，再按来源编号回查。交付页显示后台保存的状态和单号。
+
 
 ### 飞书表单改造方案
 

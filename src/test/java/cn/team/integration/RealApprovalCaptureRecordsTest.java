@@ -35,7 +35,7 @@ class RealApprovalCaptureRecordsTest {
         when(db.queryForList(anyString(), any(Object[].class))).thenReturn(rows);
         var capture = new RealApprovalCapture(mock(EnterpriseApiClient.class), db, json,
                 mock(RealBusinessDispatch.class), mock(PurchaseApprovalPoll.class),
-                new FeishuAssetFormAdapter(json), "PURCHASE");
+                new FeishuAssetFormAdapter(json), mock(cn.team.integration.business.finance.FinanceService.class), "PURCHASE");
 
         var result = capture.records();
 

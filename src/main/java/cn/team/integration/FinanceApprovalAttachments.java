@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import javax.net.ssl.HttpsURLConnection;
@@ -15,10 +16,55 @@ final class FinanceApprovalAttachments {
 
     private FinanceApprovalAttachments() {}
 
+    static List<String> textNumbers(JsonNode controls, JsonNode configuredIds) {
+        if (!configuredIds.isArray()) return List.of();
+        var ids = new LinkedHashSet<String>();
+        for (JsonNode id : configuredIds) {
+            if (!id.isTextual() || id.asText().isBlank()) throw new IllegalArgumentException("Invalid invoice control ID");
+            ids.add(id.asText());
+        }
+        var numbers = new LinkedHashSet<String>();
+        collectTextNumbers(controls, ids, numbers);
+        return List.copyOf(numbers);
+    }
+
+    private static void collectTextNumbers(JsonNode controls, Set<String> ids, Set<String> numbers) {
+        for (JsonNode control : controls) {
+            JsonNode value = control.path("value");
+            if (ids.contains(control.path("id").asText())) {
+                if (value.isNull() || value.isMissingNode() || value.isTextual() && value.asText().isBlank()) continue;
+                if (!value.isTextual()) throw new IllegalArgumentException("Invoice numbers must be text");
+                for (String number : value.asText().strip().split("[\\s,，;；、]+")) {
+                    if (!number.matches("[0-9]{8}|[0-9]{20}")) {
+                        throw new IllegalArgumentException("Expected an 8- or 20-digit invoice number");
+                    }
+                    if (!numbers.add(number)) throw new RealFinanceKingdeeQueries.DuplicateInvoice();
+                }
+            } else if ("fieldList".equals(control.path("type").asText()) && value.isArray()) {
+                for (JsonNode row : value) collectTextNumbers(row, ids, numbers);
+            }
+        }
+    }
+
     static List<URI> links(JsonNode controls, Set<String> ids, Set<String> hosts) {
         var links = new ArrayList<URI>();
         collect(controls, ids, hosts, links);
         return List.copyOf(links);
+    }
+
+    static boolean hasValues(JsonNode controls, Set<String> ids) {
+        for (JsonNode control : controls) {
+            JsonNode value = control.path("value");
+            if (ids.contains(control.path("id").asText()) && !value.isMissingNode() && !value.isNull()
+                    && !(value.isContainerNode() && value.isEmpty())
+                    && !(value.isTextual() && value.asText().isBlank())) return true;
+            if ("fieldList".equals(control.path("type").asText()) && value.isArray()) {
+                for (JsonNode row : value) {
+                    if (hasValues(row, ids)) return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static void collect(JsonNode controls, Set<String> ids, Set<String> hosts, List<URI> links) {

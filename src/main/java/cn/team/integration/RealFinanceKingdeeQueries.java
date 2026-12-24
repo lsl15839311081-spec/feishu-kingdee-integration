@@ -8,6 +8,11 @@ import java.util.Optional;
 
 /** Executes finance lookups using test-account contracts supplied by the deployment. */
 final class RealFinanceKingdeeQueries {
+    static final class DuplicateInvoice extends IllegalStateException {
+        DuplicateInvoice() {
+            super("Invoice already exists in Kingdee history");
+        }
+    }
     private final EnterpriseApiClient api;
     private final ObjectMapper json;
 
@@ -52,7 +57,7 @@ final class RealFinanceKingdeeQueries {
                 throw new IllegalStateException("Kingdee invoice result does not match the requested number");
             }
             if (sourcePointer == null || !instanceId.equals(row.at(sourcePointer).asText())) {
-                throw new IllegalStateException("Invoice already exists in Kingdee history");
+                throw new DuplicateInvoice();
             }
         }
     }
