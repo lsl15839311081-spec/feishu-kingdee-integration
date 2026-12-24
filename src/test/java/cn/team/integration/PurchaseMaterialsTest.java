@@ -40,4 +40,39 @@ class PurchaseMaterialsTest {
         assertEquals("pcs",PurchaseMaterials.unitFor("盒"));
         assertEquals("pcs",PurchaseMaterials.unitFor(null));
     }
+
+    private com.fasterxml.jackson.databind.JsonNode materialRow(String status) throws Exception {
+        return json.readTree("""
+            {"data":{"rows":[{"id":"123","org_number":"ryhk.test",
+              "number":"FS-71113BA36A0049DD-01","status":"%s","enable":"1"}],
+             "lastPage":true,"totalCount":1}}
+            """.formatted(status));
+    }
+
+    @Test void createdMaterialIsSubmittedAndAuditedUntilItIsActive() throws Exception {
+        EnterpriseApiClient api=mock(EnterpriseApiClient.class);
+        when(api.queryKingdee(eq(PurchaseMaterials.QUERY_PATH),any()))
+                .thenReturn(materialRow("A"),materialRow("B"),materialRow("C"));
+        when(api.saveKingdee(anyString(),any(),anyString())).thenReturn(json.createObjectNode());
+        PurchaseMaterials materials=new PurchaseMaterials(api);
+
+        materials.ensureActive("ryhk.test","FS-71113BA36A0049DD-01");
+
+        ArgumentCaptor<Object> submit=ArgumentCaptor.forClass(Object.class);
+        verify(api).saveKingdee(eq(PurchaseMaterials.SUBMIT_PATH),submit.capture(),anyString());
+        assertEquals("123",json.valueToTree(submit.getValue()).at("/data/id").asText());
+        ArgumentCaptor<Object> audit=ArgumentCaptor.forClass(Object.class);
+        verify(api).saveKingdee(eq(PurchaseMaterials.AUDIT_PATH),audit.capture(),anyString());
+        assertEquals("123",json.valueToTree(audit.getValue()).at("/data/id").asText());
+        verify(api,times(3)).queryKingdee(eq(PurchaseMaterials.QUERY_PATH),any());
+    }
+
+    @Test void alreadyAuditedMaterialIsNotSubmittedOrAuditedAgain() throws Exception {
+        EnterpriseApiClient api=mock(EnterpriseApiClient.class);
+        when(api.queryKingdee(eq(PurchaseMaterials.QUERY_PATH),any())).thenReturn(materialRow("C"));
+
+        new PurchaseMaterials(api).ensureActive("ryhk.test","FS-71113BA36A0049DD-01");
+
+        verify(api,never()).saveKingdee(anyString(),any(),anyString());
+    }
 }
