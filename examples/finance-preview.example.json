@@ -12,6 +12,43 @@
       "expenseCategory": "widget17918947102380001",
       "amount": "widget17918948409950001",
       "remark": "widget17918948561980001"
+    },
+    "kingdeeReadback": {
+      "expenseItems": {
+        "sourceNameToCode": {
+          "工资": "FYXM0001",
+          "奖金": "FYXM0002",
+          "社会保险费": "FYXM0003",
+          "商业保险费": "FYXM0004",
+          "住房公积金": "FYXM0005",
+          "职工福利费": "FYXM0006",
+          "职工教育经费": "FYXM0007",
+          "工会经费": "FYXM0008",
+          "业务招待费": "FYXM0009",
+          "固定资产折旧": "FYXM0010",
+          "无形资产摊销": "FYXM0011",
+          "党组织工作经费": "FYXM0012",
+          "佣金及手续费": "FYXM0013",
+          "咨询顾问费": "FYXM0014",
+          "差旅费": "FYXM0015",
+          "办公费": "FYXM0016",
+          "租赁费": "FYXM0017",
+          "劳务费": "FYXM0018",
+          "维修费": "FYXM0019",
+          "广告费": "FYXM0020"
+        }
+      }
+    },
+    "kingdeeDraft": {
+      "path": "/v2/bo13/em/er_dailyreimbursebill/b_finance_test_bill_save",
+      "sourcePointer": "/data/trdbizno",
+      "draftStatus": "A",
+      "uniqueSourceConfirmed": true,
+      "draftOnlyConfirmed": true,
+      "noTaxConfirmed": true,
+      "applier_number": "ID-000010",
+      "costcompany_number": "ryhk.test",
+      "bizdate": "2026-12-21"
     }
   },
   "FAE9A4CA-15C3-4F93-8A7B-237BDFECE694": {
@@ -27,6 +64,43 @@
       "businessPurpose": "widget17920533060440001",
       "expenseDate": "widget16510510138590001",
       "amount": "widget16510510254730001"
+    },
+    "kingdeeReadback": {
+      "expenseItems": {
+        "sourceNameToCode": {
+          "工资": "FYXM0001",
+          "奖金": "FYXM0002",
+          "社会保险费": "FYXM0003",
+          "商业保险费": "FYXM0004",
+          "住房公积金": "FYXM0005",
+          "职工福利费": "FYXM0006",
+          "职工教育经费": "FYXM0007",
+          "工会经费": "FYXM0008",
+          "业务招待费": "FYXM0009",
+          "固定资产折旧": "FYXM0010",
+          "无形资产摊销": "FYXM0011",
+          "党组织工作经费": "FYXM0012",
+          "佣金及手续费": "FYXM0013",
+          "咨询顾问费": "FYXM0014",
+          "差旅费": "FYXM0015",
+          "办公费": "FYXM0016",
+          "租赁费": "FYXM0017",
+          "劳务费": "FYXM0018",
+          "维修费": "FYXM0019",
+          "广告费": "FYXM0020"
+        }
+      }
+    },
+    "kingdeeDraft": {
+      "path": "/v2/bo13/em/er_dailyreimbursebill/b_finance_test_bill_save",
+      "sourcePointer": "/data/trdbizno",
+      "draftStatus": "A",
+      "uniqueSourceConfirmed": true,
+      "draftOnlyConfirmed": true,
+      "noTaxConfirmed": true,
+      "applier_number": "ID-000010",
+      "costcompany_number": "ryhk.test",
+      "bizdate": "2026-12-21"
     }
   },
   "FE4B99C5-D682-4197-B689-3B3089E81F91": {

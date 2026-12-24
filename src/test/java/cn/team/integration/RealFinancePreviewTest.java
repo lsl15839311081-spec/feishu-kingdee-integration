@@ -13,6 +13,33 @@ class RealFinancePreviewTest {
             new RealFinancePreview(null, new FinanceService(null), json, "INSTANCE");
 
     @Test
+    void mergesLocalFieldsAndExpenseMappingsWithoutDroppingPackagedDrafts() throws Exception {
+        String general = "FAE9A4CA-15C3-4F93-8A7B-237BDFECE694";
+        String meeting = "A03BA632-F22F-4788-A211-C75BCF8133CB";
+        var api = org.mockito.Mockito.mock(EnterpriseApiClient.class);
+        var overrides = json.createObjectNode();
+        overrides.putObject(general).putObject("fields").put("expenseReason", "local-reason");
+        overrides.putObject(meeting).putObject("kingdeeReadback").putObject("expenseItems")
+                .putObject("sourceNameToCode").put("办公费", "OVERRIDE").put("测试项目", "TEST-ITEM");
+        org.mockito.Mockito.when(api.config("finance-preview.json")).thenReturn(overrides);
+        org.mockito.Mockito.when(api.pointsToKingdeeTestAccount()).thenReturn(true);
+
+        var rules = new RealFinancePreview(api, null, json, "INSTANCE").rules();
+        var generalRule = rules.path(general);
+        assertEquals("local-reason", generalRule.at("/fields/expenseReason").asText());
+        assertEquals(RealFinancePreview.EXPENSE_SAVE, generalRule.at("/kingdeeDraft/path").asText());
+        assertEquals(RealFinancePreview.EXPENSE_QUERY_SOURCE, generalRule.at("/kingdeeReadback/documents/path").asText());
+        assertEquals(20, generalRule.at("/kingdeeReadback/expenseItems/sourceNameToCode").size());
+        var meetingRule = rules.path(meeting);
+        var codes = meetingRule.at("/kingdeeReadback/expenseItems/sourceNameToCode");
+        assertEquals(21, codes.size());
+        assertEquals("FYXM0015", codes.path("差旅费").asText());
+        assertEquals("OVERRIDE", codes.path("办公费").asText());
+        assertEquals("TEST-ITEM", codes.path("测试项目").asText());
+        assertEquals("A", meetingRule.at("/kingdeeDraft/draftStatus").asText());
+    }
+
+    @Test
     void deliveryUsesVerifiedQueryOnlyInKingdeeTestAndChecksPaymentFields() throws Exception {
         var payment = json.readTree(java.nio.file.Path.of(
                 "examples/simulated-approval-samples/payment.json").toFile()).path("details");

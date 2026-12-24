@@ -70,13 +70,17 @@ class RealFinanceDraftExecutionTest {
         var approval = (ObjectNode) json.readTree("""
                 {"instance_code":"TEST-INSTANCE","status":"APPROVED","serial_number":"202601010001",
                  "open_id":"TEST-APPLICANT","form":[{"id":"total","value":12.50},
-                  {"id":"reason","value":"差旅培训"},{"id":"invoice","value":"12345678"},{"id":"rows","value":[[
-                  {"id":"expense","value":"培训费"},{"id":"amount","value":12.50},{"id":"net","value":11.00}]]}]}
+                  {"id":"reason","value":"差旅培训"},{"id":"serial","value":"202601010001"},
+                  {"id":"invoice","value":"12345678"},{"id":"rows","value":[[
+                  {"id":"expense","value":"培训费"},{"id":"amount","value":12.50},{"id":"net","value":11.00},
+                  {"id":"remark","value":"测试明细"}]]}]}
                 """);
         when(api.readApproval(INSTANCE)).thenReturn(approval.put("approval_code", code));
         var rule = json.readTree("""
-                {"type":"MEETING_TRAINING","currency":"CNY","fields":{"amount":"total","expenseReason":"reason"},
-                 "detailControlId":"rows","lineFields":{"expenseCategory":"expense","amount":"amount","amountExcludingTax":"net"},
+                {"type":"MEETING_TRAINING","currency":"CNY",
+                 "fields":{"amount":"total","expenseReason":"reason","approvalSerialNo":"serial"},
+                 "detailControlId":"rows","lineFields":{"expenseCategory":"expense","amount":"amount",
+                 "amountExcludingTax":"net","remark":"remark"},
                  "kingdeeReadback":{"expenseItems":{"sourceNameToCode":{"培训费":"ITEM-1"}}},
                  "invoiceNumberControlIds":["invoice"],
                  "kingdeeDraft":{"draftStatus":"A","draftOnlyConfirmed":true,

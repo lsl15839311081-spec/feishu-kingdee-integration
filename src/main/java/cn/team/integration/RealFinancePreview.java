@@ -222,28 +222,23 @@ class RealFinancePreview implements ApplicationRunner {
             if (!(configured instanceof ObjectNode overrides)) {
                 throw new IllegalArgumentException("Expected finance-preview.json to contain template rules");
             }
-            overrides.fields().forEachRemaining(entry -> {
-                JsonNode original = rules.path(entry.getKey());
-                if ("PAYMENT".equals(original.path("type").asText())
-                        && entry.getValue() instanceof ObjectNode override
-                        && "PAYMENT".equals(override.path("type").asText("PAYMENT"))) {
-                    var merged = ((ObjectNode) original).deepCopy();
-                    merged.setAll(override);
-                    for (String key : List.of("fields", "lineFields")) {
-                        if (override.path(key) instanceof ObjectNode controls) {
-                            merged.set(key, ((ObjectNode) original.path(key)).deepCopy().setAll(controls));
-                        }
-                    }
-                    rules.set(entry.getKey(), merged);
-                } else {
-                    rules.set(entry.getKey(), entry.getValue());
-                }
-            });
+            mergeRules(rules, overrides);
             if (api.pointsToKingdeeTestAccount()) {
                 addVerifiedExpenseQuery(rules);
             }
             return rules;
         }
+    }
+
+    private static void mergeRules(ObjectNode defaults, ObjectNode overrides) {
+        overrides.fields().forEachRemaining(entry -> {
+            if (defaults.get(entry.getKey()) instanceof ObjectNode current
+                    && entry.getValue() instanceof ObjectNode override) {
+                mergeRules(current, override);
+            } else {
+                defaults.set(entry.getKey(), entry.getValue().deepCopy());
+            }
+        });
     }
 
     private void addVerifiedExpenseQuery(ObjectNode rules) {
