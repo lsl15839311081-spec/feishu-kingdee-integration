@@ -11,6 +11,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -31,6 +32,7 @@ class RealApprovalCapture {
     private final PurchaseApprovalPoll purchase;
     private final FeishuAssetFormAdapter assetAdapter;
     private final FinanceService finance;
+    private final RealPaymentKingdee paymentKingdee;
     private static final long PUSH_RESULT_TTL = TimeUnit.SECONDS.toNanos(60);
     private final Map<String, RecentPush> recentPushes = new HashMap<>();
 
@@ -42,9 +44,16 @@ class RealApprovalCapture {
 
     private final String purchaseTemplate;
 
+    @Autowired
     RealApprovalCapture(EnterpriseApiClient api, JdbcTemplate db, ObjectMapper json, RealBusinessDispatch dispatch, PurchaseApprovalPoll purchase,
                         FeishuAssetFormAdapter assetAdapter, FinanceService finance,
                         @Value("${integration.real-test.purchase-template:D5E955E3-2E7A-4202-8963-C352F45AE7F5}") String purchaseTemplate) {
+        this(api, db, json, dispatch, purchase, assetAdapter, finance, purchaseTemplate, new RealPaymentKingdee(api, json));
+    }
+
+    RealApprovalCapture(EnterpriseApiClient api, JdbcTemplate db, ObjectMapper json, RealBusinessDispatch dispatch,
+                        PurchaseApprovalPoll purchase, FeishuAssetFormAdapter assetAdapter, FinanceService finance,
+                        String purchaseTemplate, RealPaymentKingdee paymentKingdee) {
         this.api = api;
         this.db = db;
         this.json = json;
@@ -52,6 +61,7 @@ class RealApprovalCapture {
         this.purchase = purchase;
         this.assetAdapter = assetAdapter;
         this.finance = finance;
+        this.paymentKingdee = paymentKingdee;
         this.purchaseTemplate = purchaseTemplate;
     }
 
@@ -164,19 +174,66 @@ class RealApprovalCapture {
         return id;
     }
 
-    synchronized PushResult pushExpense(String instanceId) throws Exception {
+    synchronized PushResult pushFinance(String instanceId) throws Exception {
         long now = System.nanoTime();
         recentPushes.values().removeIf(entry -> now - entry.completedAt() >= PUSH_RESULT_TTL);
         var previous = recentPushes.get(instanceId);
         if (previous != null) return previous.result();
 
-        var approval = api.readApproval(instanceId);
+        JsonNode approval;
+        try {
+            approval = api.readApproval(instanceId);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw interrupted;
+        } catch (Exception failure) {
+            if (db.queryForList("""
+                    SELECT instance_id FROM approval_record WHERE instance_id=? AND business_type='PAYMENT'
+                    """, String.class, instanceId).isEmpty()) throw failure;
+            var result = failed(failure);
+            remember(instanceId, result);
+            return result;
+        }
         if (!instanceId.equals(approval.path("instance_code").asText())) {
             return new PushResult(PushState.INVALID_FIELDS);
         }
-        var result = pushExpense(approval, true);
-        recentPushes.put(instanceId, new RecentPush(result, System.nanoTime()));
+        String code = approval.path("approval_code").asText();
+        boolean payment = RealPaymentKingdee.TEST_APPROVAL_CODE.equals(code);
+        PushResult result;
+        try {
+            var preview = new RealFinancePreview(api, finance, json, instanceId);
+            var rules = preview.rules();
+            payment = payment || "PAYMENT".equals(rules.path(code).path("type").asText());
+            result = payment ? processPayment(approval, preview, rules) : processExpense(approval, preview, rules, true);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw interrupted;
+        } catch (Exception failure) {
+            result = failed(failure);
+        }
+        remember(instanceId, result);
+        if (!payment) recentPushes.put(instanceId, new RecentPush(result, System.nanoTime()));
         return result;
+    }
+
+    private PushResult processPayment(JsonNode approval, RealFinancePreview preview, JsonNode rules)
+            throws Exception {
+        var rule = rules.path(approval.path("approval_code").asText());
+        if (rule.isMissingNode()) return new PushResult(PushState.MAPPING_PENDING);
+        if (!"PAYMENT".equals(rule.path("type").asText())) return new PushResult(PushState.INVALID_FIELDS);
+        Models.DocumentRequest document;
+        try {
+            document = preview.preview(approval, rules);
+        } catch (IllegalArgumentException invalid) {
+            return new PushResult(PushState.INVALID_FIELDS);
+        }
+        try {
+            var saved = paymentKingdee.pushDraft(document);
+            var state = "Add".equals(saved.type()) ? PushState.PUSHED_CREATED : PushState.PUSHED_ALREADY;
+            return new PushResult(state, saved.number(), null);
+        } catch (RealPaymentKingdee.AmountMismatch mismatch) {
+            return new PushResult(PushState.AMOUNT_MISMATCH);
+        }
     }
 
     synchronized PushResult pushExpense(JsonNode approval, boolean explicitWrite) throws Exception {

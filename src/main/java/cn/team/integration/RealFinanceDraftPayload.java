@@ -34,9 +34,12 @@ final class RealFinanceDraftPayload {
         data.put("costcompany_number", requiredText(config.path("costcompany_number").textValue(), "costcompany_number"));
         data.put("trdbizno", source);
         var entries = data.putArray("expenseentryentity");
+        BigDecimal total = BigDecimal.ZERO;
         for (var line : document.lines()) {
             var entry = entries.addObject();
-            String amount = new BigDecimal(line.get("amount").toString()).toPlainString();
+            var lineAmount = new BigDecimal(line.get("amount").toString());
+            total = total.add(lineAmount);
+            String amount = lineAmount.toPlainString();
             Object excludingTax = line.get("amountExcludingTax");
             if (excludingTax == null && config.path("noTaxConfirmed").asBoolean(false)) {
                 excludingTax = amount;
@@ -51,7 +54,28 @@ final class RealFinanceDraftPayload {
                 entry.put("happendate", LocalDate.parse(expenseDate).toString());
             }
         }
+        addReceiverEntry(data, fields, config.path("receiverEntry"), total);
         return payload;
+    }
+
+    private static void addReceiverEntry(ObjectNode data, Map<String, Object> fields, JsonNode config,
+                                         BigDecimal total) {
+        if (!config.isObject() || config.isEmpty()
+                || !(fields.get("payee") instanceof String payee) || payee.isBlank()) {
+            return;
+        }
+        String entryName = requiredText(config.path("entryName").textValue(), "receiverEntry.entryName");
+        var mapping = config.path("fields");
+        var entry = data.putArray(entryName).addObject();
+        entry.put(mapping.path("payee").asText("payername"), payee);
+        entry.put("payertype", config.path("payeeType").asText("bd_supplier"));
+        if (fields.get("bankAccount") instanceof String account && !account.isBlank()) {
+            entry.put(mapping.path("bankAccount").asText("payeraccount"), account);
+        }
+        if (fields.get("accountName") instanceof String accountName && !accountName.isBlank()) {
+            entry.put(mapping.path("accountName").asText("payeraccountname"), accountName);
+        }
+        entry.put(mapping.path("amount").asText("oricreceiveamount"), total.toPlainString());
     }
 
     private static String requiredText(Object value, String name) {

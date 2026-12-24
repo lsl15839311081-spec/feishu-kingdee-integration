@@ -107,7 +107,17 @@
       "noTaxConfirmed": true,
       "applier_number": "ID-000010",
       "costcompany_number": "ryhk.test",
-      "bizdate": ""
+      "bizdate": "",
+      "receiverEntry": {
+        "entryName": "accountentry",
+        "payeeType": "bd_supplier",
+        "fields": {
+          "payee": "payername",
+          "bankAccount": "payeraccount",
+          "accountName": "payeraccountname",
+          "amount": "oricreceiveamount"
+        }
+      }
     }
   },
   "FE4B99C5-D682-4197-B689-3B3089E81F91": {
