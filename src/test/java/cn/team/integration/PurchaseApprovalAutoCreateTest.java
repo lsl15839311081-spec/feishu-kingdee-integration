@@ -23,6 +23,7 @@ class PurchaseApprovalAutoCreateTest {
     FeishuProcurementAdapter adapter;
     FoundationMappings foundation;
     SupplyRealQueries queries;
+    PurchaseMaterials materials;
     JdbcTemplate db;
     PurchaseApprovalPoll poll;
     JsonNode approval;
@@ -32,10 +33,11 @@ class PurchaseApprovalAutoCreateTest {
         adapter=mock(FeishuProcurementAdapter.class);
         foundation=mock(FoundationMappings.class);
         queries=mock(SupplyRealQueries.class);
+        materials=mock(PurchaseMaterials.class);
         var data=new DriverManagerDataSource("jdbc:h2:mem:purchase-auto-"+UUID.randomUUID()+";MODE=MySQL;DB_CLOSE_DELAY=-1","sa","");
         new ResourceDatabasePopulator(new ClassPathResource("schema-base.sql")).execute(data);
         db=new JdbcTemplate(data);
-        poll=new PurchaseApprovalPoll(api,db,json,adapter,new RealKingdeeDocuments(api),foundation,queries,"TEMPLATE");
+        poll=new PurchaseApprovalPoll(api,db,json,adapter,new RealKingdeeDocuments(api),foundation,queries,materials,"TEMPLATE");
         approval=json.readTree("""
             {"instance_code":"%s","approval_code":"TEMPLATE","status":"APPROVED","user_id":"USER","department_id":"DEPT-ID"}
             """.formatted(id));
@@ -162,5 +164,64 @@ class PurchaseApprovalAutoCreateTest {
         assertEquals(0,db.queryForObject("""
                 SELECT COUNT(*) FROM sync_task WHERE task_type='REAL_PURCHASE_OUTBOUND' AND instance_id=?
                 """,Integer.class,id));
+        assertEquals("PENDING",db.queryForObject("SELECT status FROM sync_task WHERE task_key=?",
+                String.class,PurchaseInboundFlow.TASK_KEY_PREFIX+id));
+    }
+
+    @Test void nonWarehouseBlankMaterialCodeAutoCreatesMaterialThenPurchaseApplication() throws Exception {
+        Map<String,Object> fields=new LinkedHashMap<>();
+        fields.put("expectedDeliveryDate","2026-12-25");
+        fields.put("involvesWarehouse","否");
+        fields.put("items",List.of(Map.of("materialCode","","materialName","不涉及仓库物品",
+                "specification","双","quantity","10","submittedAmount","100")));
+        when(adapter.normalize(eq(approval),isNull())).thenReturn(new Models.Approval(id,
+                Models.Business.PROCUREMENT,Models.ApprovalStatus.APPROVED,"USER",fields));
+        String materialCode=PurchaseMaterials.materialCode(id,1);
+        when(materials.create("ORG",id,1,"不涉及仓库物品","双"))
+                .thenReturn(new PurchaseMaterials.Created(materialCode,"double"));
+        readback();
+
+        poll.process("token",id,json.readTree("{\"instances\":{}}"));
+
+        verify(materials).create("ORG",id,1,"不涉及仓库物品","双");
+        ArgumentCaptor<Object> captured=ArgumentCaptor.forClass(Object.class);
+        verify(api).saveKingdee(eq("/v2/pm/pm_purapplybill/add"),captured.capture(),anyString());
+        JsonNode line=json.valueToTree(captured.getValue()).at("/data/0/billentry/0");
+        assertEquals(materialCode,line.path("material_number").asText());
+        assertEquals("double",line.path("unit_number").asText());
+        assertEquals(0,new java.math.BigDecimal("10").compareTo(new java.math.BigDecimal(line.path("applyqty").asText())));
+        JsonNode saved=json.readTree(db.queryForObject(
+                "SELECT rule_json FROM purchase_approval_mapping WHERE instance_id=?",String.class,id));
+        assertTrue(saved.path("autoCreatedMaterials").asBoolean());
+        assertEquals("ORG",saved.path("organization").asText());
+        assertEquals(0,saved.path("materials").size());
+        JsonNode auto=saved.path("autoMaterials").get(0);
+        assertEquals(0,auto.path("line").asInt());
+        assertEquals(materialCode,auto.path("code").asText());
+        assertEquals("double",auto.path("unit").asText());
+        assertEquals("不涉及仓库物品",auto.path("name").asText());
+        assertEquals("双",auto.path("specification").asText());
+        assertEquals("VERIFIED",db.queryForObject("SELECT status FROM sync_task WHERE task_key=?",
+                String.class,"REAL_PURCHASE:"+id));
+        assertEquals("PENDING",db.queryForObject("SELECT status FROM sync_task WHERE task_key=?",
+                String.class,PurchaseInboundFlow.TASK_KEY_PREFIX+id));
+    }
+
+    @Test void warehouseBlankMaterialCodeDoesNotAutoCreateMaterial() throws Exception {
+        Map<String,Object> fields=new LinkedHashMap<>();
+        fields.put("expectedDeliveryDate","2026-12-25");
+        fields.put("involvesWarehouse","是");
+        fields.put("items",List.of(Map.of("materialCode","","materialName","不涉及仓库物品",
+                "specification","双","quantity","10","submittedAmount","100")));
+        when(adapter.normalize(eq(approval),isNull())).thenReturn(new Models.Approval(id,
+                Models.Business.PROCUREMENT,Models.ApprovalStatus.APPROVED,"USER",fields));
+
+        poll.process("token",id,json.readTree("{\"instances\":{}}"));
+
+        verifyNoInteractions(materials);
+        assertEquals("NEEDS_MAPPING",db.queryForObject("SELECT status FROM sync_task WHERE task_key=?",
+                String.class,"REAL_PURCHASE:"+id));
+        assertTrue(db.queryForList("SELECT instance_id FROM purchase_approval_mapping").isEmpty());
+        verify(api,never()).saveKingdee(anyString(),any(),anyString());
     }
 }

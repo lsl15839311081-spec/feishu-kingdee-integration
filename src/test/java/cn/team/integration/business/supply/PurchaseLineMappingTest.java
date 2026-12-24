@@ -61,6 +61,34 @@ class PurchaseLineMappingTest {
         assertFalse(line.containsKey("amount"));
     }
 
+    @Test void basicMappingUsesExplicitAutoMaterialForBlankCodeLine() throws Exception {
+        Map<String,Object> values=row("3");
+        values.put("materialCode","");
+        values.put("materialName","不涉及仓库物品");
+        JsonNode rule=json.readTree("""
+            {"organization":"ORG","materials":{},
+             "autoMaterials":[{"line":0,"code":"FS-AUTO-01","unit":"double",
+                "name":"不涉及仓库物品","specification":"MODEL-A"}]}
+            """);
+        var line=PurchaseLineMapping.mapBasic(List.of(values),"ORG","2026-12-25",rule).getFirst();
+        assertEquals("FS-AUTO-01",line.get("material_number"));
+        assertEquals("double",line.get("unit_number"));
+        assertEquals("3",line.get("applyqty").toString());
+    }
+
+    @Test void basicMappingDoesNotUseAutoMaterialForAnotherDescription() throws Exception {
+        Map<String,Object> values=row("3");
+        values.put("materialCode","");
+        values.put("materialName","不涉及仓库物品");
+        JsonNode rule=json.readTree("""
+            {"organization":"ORG","materials":{},
+             "autoMaterials":[{"line":0,"code":"FS-AUTO-01","unit":"double",
+                "name":"另一物品","specification":"MODEL-A"}]}
+            """);
+        assertThrows(IllegalArgumentException.class,
+                ()->PurchaseLineMapping.mapBasic(List.of(values),"ORG","2026-12-25",rule));
+    }
+
     @Test void basicReadbackAllowsMissingSourceButRejectsAnotherSource() throws Exception {
         Map<String,Object> expected=Map.of("org_number","ORG","billno","BILL","trdbillno","SOURCE-ID");
         JsonNode document=json.readTree("{\"id\":\"ID\",\"org_number\":\"ORG\",\"billno\":\"BILL\"}");

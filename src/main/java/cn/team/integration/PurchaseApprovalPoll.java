@@ -24,10 +24,12 @@ class PurchaseApprovalPoll {
     private final RealKingdeeDocuments documents;
     private final FoundationMappings foundation;
     private final SupplyRealQueries queries;
+    private final PurchaseMaterials materials;
 
-    PurchaseApprovalPoll(EnterpriseApiClient api,JdbcTemplate db,ObjectMapper json,FeishuProcurementAdapter adapter, RealKingdeeDocuments documents, FoundationMappings foundation, SupplyRealQueries queries,
+    PurchaseApprovalPoll(EnterpriseApiClient api,JdbcTemplate db,ObjectMapper json,FeishuProcurementAdapter adapter, RealKingdeeDocuments documents, FoundationMappings foundation, SupplyRealQueries queries, PurchaseMaterials materials,
             @Value("${integration.real-test.purchase-template:D5E955E3-2E7A-4202-8963-C352F45AE7F5}") String template) {
-        this.api=api;this.db=db;this.json=json;this.adapter=adapter;this.template=template;this.documents=documents;this.foundation=foundation;this.queries=queries;
+        this.api=api;this.db=db;this.json=json;this.adapter=adapter;this.template=template;this.documents=documents;
+        this.foundation=foundation;this.queries=queries;this.materials=materials;
     }
 
 
@@ -83,6 +85,9 @@ class PurchaseApprovalPoll {
             boolean autoMatched=false;
             if(!rule.isObject()) {
                 rule=autoRule(source);
+                if(rule==null&&!PurchaseStockOutbound.involvesWarehouse(source)) {
+                    rule=autoRuleWithNewMaterials(source,approval,id);
+                }
                 autoMatched=rule!=null;
             }
             if(rule==null||!rule.isObject()) { finish(task,attempt,"NEEDS_MAPPING","需配置该审批的组织及物料映射",null); return; }
@@ -133,11 +138,14 @@ class PurchaseApprovalPoll {
                 VALUES(?,?,'pm_purapplybill',?,?,?) ON DUPLICATE KEY UPDATE document_status=VALUES(document_status),updated_at=CURRENT_TIMESTAMP
                 """,id,org,no,found.path("id").asText(),found.path("billstatus").asText());
             if(PurchaseStockOutbound.involvesWarehouse(source)) queueOutbound(id);
+            else queueInbound(id);
             finish(task,attempt,"VERIFIED",null,payload);
         } catch(IllegalArgumentException ex) {
             finish(task,attempt,"NEEDS_MAPPING",ex.getMessage(),null);
         } catch(Exception ex) {
-            finish(task,attempt,"FAILED",ex.getClass().getSimpleName(),null);
+            String message=ex.getMessage();
+            if(message==null||message.isBlank()) message=ex.getClass().getSimpleName();
+            finish(task,attempt,"FAILED",message.length()>500?message.substring(0,500):message,null);
         }
     }
 
@@ -179,12 +187,81 @@ class PurchaseApprovalPoll {
         return rule;
     }
 
+    /**
+     * Only the non-warehouse purchase flow may add a material that has no
+     * source code.  The material gets a deterministic code and is explicitly
+     * bound to the approval line in autoMaterials; existing non-blank codes
+     * still require an exact catalogue match and are never guessed.
+     */
+    private JsonNode autoRuleWithNewMaterials(Models.Approval source,JsonNode approval,String id) throws Exception {
+        Object value=source.fields().get("items");
+        if(!(value instanceof List<?> items)||items.isEmpty()) return null;
+        boolean missing=false;
+        for(Object row:items) {
+            if(!(row instanceof Map<?,?> values)) return null;
+            if(Objects.toString(values.get("materialCode"),"").trim().isEmpty()) missing=true;
+        }
+        if(!missing) return null;
+        var mapped=foundation.resolveApproval(approval.path("user_id").asText(),approval.path("open_id").asText(),
+                "",approval.path("department_id").asText());
+        String organization=mapped.organizationCode().trim();
+        if(organization.isEmpty()) throw new IllegalArgumentException("缺少组织映射，无法自动创建物料");
+        Map<String,Map<String,String>> existing=new LinkedHashMap<>();
+        for(Object row:items) {
+            if(!(row instanceof Map<?,?> values)) return null;
+            String original=Objects.toString(values.get("materialCode"),"").trim();
+            if(original.isEmpty()) continue;
+            List<Map<String,Object>> matches=db.queryForList("""
+                SELECT organization_code,material_code,unit_code FROM integration_material_catalog
+                WHERE active=TRUE AND unit_code<>'' AND organization_code=? AND material_code=?
+                """,organization,original);
+            if(matches.size()!=1) return null;
+            Map<String,Object> material=matches.getFirst();
+            String org=Objects.toString(material.get("organization_code"),"").trim();
+            String code=Objects.toString(material.get("material_code"),"").trim();
+            String unit=Objects.toString(material.get("unit_code"),"").trim();
+            if(org.isEmpty()||code.isEmpty()||unit.isEmpty()||!original.equals(code)) return null;
+            existing.put(original,Map.of("code",code,"unit",unit));
+        }
+        List<Map<String,Object>> auto=new ArrayList<>();
+        for(int index=0;index<items.size();index++) {
+            Map<?,?> values=(Map<?,?>)items.get(index);
+            if(!Objects.toString(values.get("materialCode"),"").trim().isEmpty()) continue;
+            String name=Objects.toString(values.get("materialName"),"").trim();
+            String specification=Objects.toString(values.get("specification"),"").trim();
+            var created=materials.create(organization,id,index+1,name,specification);
+            Map<String,Object> line=new LinkedHashMap<>();
+            line.put("line",index);
+            line.put("code",created.code());
+            line.put("unit",created.unit());
+            line.put("name",name);
+            line.put("specification",specification);
+            auto.add(line);
+        }
+        if(auto.isEmpty()) return null;
+        var rule=json.createObjectNode();
+        rule.put("organization",organization);
+        rule.set("materials",json.valueToTree(existing));
+        rule.set("autoMaterials",json.valueToTree(auto));
+        rule.put("autoCreatedMaterials",true);
+        rule.put("testOnly",true);
+        return rule;
+    }
+
     private void queueOutbound(String id) {
         db.update("""
             INSERT INTO sync_task(task_key,instance_id,task_type,source_system,target_system,status,retry_count)
             VALUES(?,?,'REAL_PURCHASE_OUTBOUND','FEISHU','KINGDEE','PENDING',0)
             ON DUPLICATE KEY UPDATE task_key=VALUES(task_key)
             """,PurchaseStockOutbound.TASK_KEY_PREFIX+id,id);
+    }
+
+    private void queueInbound(String id) {
+        db.update("""
+            INSERT INTO sync_task(task_key,instance_id,task_type,source_system,target_system,status,retry_count)
+            VALUES(?,?,'REAL_PURCHASE_INBOUND','FEISHU','KINGDEE','PENDING',0)
+            ON DUPLICATE KEY UPDATE task_key=VALUES(task_key)
+            """,PurchaseInboundFlow.TASK_KEY_PREFIX+id,id);
     }
 
     private boolean reviewLinkedApproval(String id,JsonNode approval) throws Exception {
@@ -297,6 +374,11 @@ class PurchaseApprovalPoll {
                (SELECT MIN(r.document_no) FROM document_relation r WHERE r.instance_id=a.instance_id AND r.kingdee_form_id='im_otheroutbill') outbound_no,
                (SELECT o.status FROM sync_task o WHERE o.task_key=CONCAT('REAL_PURCHASE_OUTBOUND:',a.instance_id)) outbound_status,
                (SELECT o.last_error FROM sync_task o WHERE o.task_key=CONCAT('REAL_PURCHASE_OUTBOUND:',a.instance_id)) outbound_error,
+               (SELECT MIN(r.document_no) FROM document_relation r WHERE r.instance_id=a.instance_id AND r.kingdee_form_id='pm_purorderbill') purchase_order_no,
+               (SELECT MIN(r.document_no) FROM document_relation r WHERE r.instance_id=a.instance_id AND r.kingdee_form_id='im_purinbill') purchase_receipt_no,
+               (SELECT r.document_status FROM document_relation r WHERE r.instance_id=a.instance_id AND r.kingdee_form_id='im_purinbill' ORDER BY r.id DESC LIMIT 1) purchase_receipt_status,
+               (SELECT i.status FROM sync_task i WHERE i.task_key=CONCAT('REAL_PURCHASE_INBOUND:',a.instance_id)) inbound_status,
+               (SELECT i.last_error FROM sync_task i WHERE i.task_key=CONCAT('REAL_PURCHASE_INBOUND:',a.instance_id)) inbound_error,
                a.raw_payload raw_payload
             FROM approval_record a LEFT JOIN sync_task t ON t.task_key=CONCAT('REAL_PURCHASE:',a.instance_id)
             WHERE a.approval_code=? AND a.business_type='PROCUREMENT' ORDER BY a.created_at DESC

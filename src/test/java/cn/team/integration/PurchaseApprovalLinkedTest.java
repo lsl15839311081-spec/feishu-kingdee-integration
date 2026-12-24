@@ -18,7 +18,7 @@ class PurchaseApprovalLinkedTest {
         var data=new DriverManagerDataSource("jdbc:h2:mem:linked-"+UUID.randomUUID()+";MODE=MySQL;DB_CLOSE_DELAY=-1","sa","");
         new ResourceDatabasePopulator(new ClassPathResource("schema-base.sql")).execute(data);
         var db=new JdbcTemplate(data);
-        var poll=new PurchaseApprovalPoll(api,db,json,adapter,mock(RealKingdeeDocuments.class),mock(FoundationMappings.class),mock(SupplyRealQueries.class),"TEMPLATE");
+        var poll=new PurchaseApprovalPoll(api,db,json,adapter,mock(RealKingdeeDocuments.class),mock(FoundationMappings.class),mock(SupplyRealQueries.class),mock(PurchaseMaterials.class),"TEMPLATE");
         var approval=json.createObjectNode().put("instance_code","SOURCE").put("approval_code","TEMPLATE").put("status","APPROVED").put("user_id","USER");
         when(api.feishuApproval("token","SOURCE")).thenAnswer(call->approval.deepCopy());
         var original=new Models.Approval("SOURCE",Models.Business.PROCUREMENT,Models.ApprovalStatus.APPROVED,"USER",Map.of("quantity",3));
@@ -46,7 +46,7 @@ class PurchaseApprovalLinkedTest {
         new ResourceDatabasePopulator(new ClassPathResource("schema-base.sql")).execute(data);
         var db=new JdbcTemplate(data);
         var poll=new PurchaseApprovalPoll(api,db,json,adapter,mock(RealKingdeeDocuments.class),mock(FoundationMappings.class),
-                mock(SupplyRealQueries.class),"TEMPLATE");
+                mock(SupplyRealQueries.class),mock(PurchaseMaterials.class),"TEMPLATE");
         var approval=json.createObjectNode().put("instance_code","SOURCE").put("approval_code","TEMPLATE")
                 .put("status","APPROVED").put("user_id","USER");
         when(api.feishuApproval("token","SOURCE")).thenAnswer(call->approval.deepCopy());

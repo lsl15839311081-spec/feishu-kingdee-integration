@@ -73,11 +73,18 @@ public final class PurchaseLineMapping {
         LocalDate.parse(date);
         if (source == null || source.isEmpty()) throw new IllegalArgumentException("采购明细不能为空");
         List<Map<String,Object>> lines = new ArrayList<>();
-        for (Object row : source) {
+        for (int index = 0; index < source.size(); index++) {
+            Object row = source.get(index);
             Map<?,?> values = (Map<?,?>) row;
             String original = Objects.toString(values.get("materialCode"), "").trim();
-            if (original.isEmpty()) throw new IllegalArgumentException("缺少来源物料编码；不自动按名称匹配");
-            JsonNode material = rule.path("materials").path(original);
+            JsonNode material;
+            if (original.isEmpty()) {
+                material = autoMaterial(rule, index, values);
+                if (material == null)
+                    throw new IllegalArgumentException("缺少来源物料编码；不自动按名称匹配");
+            } else {
+                material = rule.path("materials").path(original);
+            }
             String code = material.path("code").asText(), unit = material.path("unit").asText();
             if (code.isBlank() || unit.isBlank()) throw new IllegalArgumentException("缺少已确认的物料及单位映射");
             String suppliedUnit = Objects.toString(values.get("purchaseUnit"), "").trim();
@@ -97,6 +104,25 @@ public final class PurchaseLineMapping {
             lines.add(line);
         }
         return List.copyOf(lines);
+    }
+
+    /**
+     * Auto-created materials are explicitly attached to one approval-line in the
+     * saved rule.  Looking them up by that line (and its basic description) is
+     * not a name-only guess for an arbitrary material.
+     */
+    private static JsonNode autoMaterial(JsonNode rule,int index,Map<?,?> values) {
+        JsonNode materials=rule.path("autoMaterials");
+        if (!materials.isArray()) return null;
+        String name=Objects.toString(values.get("materialName"),"").trim();
+        String specification=Objects.toString(values.get("specification"),"").trim();
+        for (JsonNode material : materials) {
+            if (material.path("line").asInt(-1)!=index) continue;
+            if (!name.equals(material.path("name").asText())
+                    || !specification.equals(material.path("specification").asText())) return null;
+            return material;
+        }
+        return null;
     }
 
     /** Basic readback identity check. A returned source reference must still match the approval. */
