@@ -2,10 +2,8 @@ package cn.team.integration;
 
 import cn.team.integration.business.supply.FeishuProcurementAdapter;
 import cn.team.integration.business.supply.PurchaseLineMapping;
-import cn.team.integration.business.supply.RealSupplyQueryAdapter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;

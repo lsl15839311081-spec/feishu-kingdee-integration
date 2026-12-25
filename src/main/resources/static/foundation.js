@@ -63,7 +63,8 @@
         }
     }
 
-    async function responseBody(response) {
+    async function requestDirectory(path, options = {}) {
+        const response = await fetch(api + path, {cache: "no-store", ...options});
         if (response.ok) return response.json();
         let error;
         try { error = await response.json(); } catch {}
@@ -74,7 +75,7 @@
         if (busy || (!force && snapshot)) return;
         busy = true;
         try {
-            snapshot = await responseBody(await fetch(api, {cache: "no-store"}));
+            snapshot = await requestDirectory("");
             draft = clone(snapshot.data);
             editing = false;
             message("基础数据已读取");
@@ -92,8 +93,8 @@
         render();
         try {
             const body = {revision: snapshot.revision, data: draft};
-            snapshot = await responseBody(await fetch(api, {method: "PUT",
-                headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}));
+            snapshot = await requestDirectory("", {method: "PUT",
+                headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
             draft = clone(snapshot.data);
             editing = false;
             message("已整体保存，并更新公共编码映射");
@@ -181,7 +182,7 @@
         status.textContent = "正在测试公共编码映射…";
         body.replaceChildren();
         try {
-            const report = await responseBody(await fetch(api + "/tests", {cache:"no-store"}));
+            const report = await requestDirectory("/tests");
             if (request !== testRequest) return;
 
             const rows = report.results.filter(row => module === "FOUNDATION" || row.business === module);
