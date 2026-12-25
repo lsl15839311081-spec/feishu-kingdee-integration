@@ -33,6 +33,11 @@ final class RealFinanceDraftPayload {
         data.put("applier_number", requiredText(config.path("applier_number").textValue(), "applier_number"));
         data.put("costcompany_number", requiredText(config.path("costcompany_number").textValue(), "costcompany_number"));
         data.put("trdbizno", source);
+        String reimburseType = config.path("reimbursetype").asText("");
+        if (!reimburseType.isBlank()) {
+            data.put("reimbursetype", reimburseType);
+        }
+
         var entries = data.putArray("expenseentryentity");
         BigDecimal total = BigDecimal.ZERO;
         for (var line : document.lines()) {

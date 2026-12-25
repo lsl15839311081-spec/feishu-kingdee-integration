@@ -2,16 +2,22 @@
   "A03BA632-F22F-4788-A211-C75BCF8133CB": {
     "type": "MEETING_TRAINING",
     "currency": "CNY",
+    "receiverFields": {
+      "payType": "name:支付方式",
+      "payee": "name:收款人",
+      "bankName": "name:开户银行",
+      "bankAccount": "name:银行账号",
+      "accountName": "name:账户名称"
+    },
     "fields": {
       "amount": "widget17918950918870001",
-      "expenseReason": "widget16510509704570001",
-      "approvalSerialNo": "widget17920738064510001"
+      "expenseReason": "widget16510509704570001"
     },
     "detailControlId": "widget16510509950440001",
     "lineFields": {
       "expenseCategory": "widget17918947102380001",
       "amount": "widget17918948409950001",
-      "remark": "widget17918948561980001"
+      "expenseDate": "name:费用发生日期"
     },
     "kingdeeReadback": {
       "expenseItems": {
@@ -37,6 +43,7 @@
           "维修费": "FYXM0019",
           "广告费": "FYXM0020",
           "业务宣传费": "FYXM0021",
+          "其他": "FYXM0022",
           "投标费": "FYXM0024",
           "认证费": "FYXM0025",
           "材料费": "FYXM0026",
@@ -47,7 +54,13 @@
           "快递费": "FYXM0031",
           "运输费": "FYXM0032",
           "人工成本": "FYXM0033",
-          "招聘费": "FYXM0034"
+          "招聘费": "FYXM0034",
+          "住宿费": "FYXM0035",
+          "伙食费": "FYXM0036",
+          "场地租赁费": "FYXM0037",
+          "资料杂费费": "FYXM0038",
+          "专家评审费": "FYXM0039",
+          "专家往返交通费": "FYXM0040"
         }
       }
     },
@@ -60,7 +73,18 @@
       "noTaxConfirmed": true,
       "applier_number": "ID-000010",
       "costcompany_number": "ryhk.test",
-      "bizdate": ""
+      "bizdate": "",
+      "reimbursetype": "meetting",
+      "receiverEntry": {
+        "entryName": "accountentry",
+        "payeeType": "bd_supplier",
+        "fields": {
+          "payee": "payername",
+          "bankAccount": "payeraccount",
+          "accountName": "payeraccountname",
+          "amount": "oricreceiveamount"
+        }
+      }
     }
   },
   "FAE9A4CA-15C3-4F93-8A7B-237BDFECE694": {
