@@ -5,7 +5,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.util.RawValue;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -56,6 +58,107 @@ final class RealFinanceDraftPayload {
         }
         addReceiverEntry(data, fields, config.path("receiverEntry"), total);
         return payload;
+    }
+
+    static ObjectNode travel(Models.DocumentRequest document, String source, JsonNode config, ObjectMapper json) {
+        var fields = document.fields();
+        var lines = document.lines();
+        if (lines.isEmpty()) {
+            throw new IllegalArgumentException("Missing travel details");
+        }
+        var options = config.path("kingdeeReadback").path("travelOptions");
+        var payload = json.createObjectNode().put("pageSize", 10).put("pageNo", 1);
+        var data = payload.putArray("data").addObject();
+        String date = config.path("bizdate").asText("");
+        if (date.isBlank()) {
+            date = requiredText(lines.getFirst().get("departureDate"), "bizdate");
+        }
+        data.put("bizdate", LocalDate.parse(date).toString());
+        data.put("description", requiredText(fields.get("expenseReason"), "expenseReason"));
+        data.put("trdbizno", source);
+        data.put("billstatus", requiredText(config.path("draftStatus").textValue(), "draftStatus"));
+        for (String key : java.util.List.of("applier_number", "costcompany_number", "triptype_number")) {
+            data.put(key, requiredText(config.path(key).textValue(), key));
+        }
+        String tripItem = requiredText(config.path("tripexpenseitem_number").textValue(), "tripexpenseitem_number");
+        var trips = data.putArray("tripentry");
+        var fixedItems = options.path("fixedItemByKind");
+        var taxRates = options.path("tripExpenseItemTaxRate");
+        for (int index = 0; index < lines.size(); index++) {
+            var line = lines.get(index);
+            var trip = trips.addObject();
+            trip.put("startdate", LocalDate.parse(requiredText(line.get("departureDate"), "departureDate")).toString());
+            trip.put("enddate", LocalDate.parse(requiredText(line.get("arrivalDate"), "arrivalDate")).toString());
+            String method = requiredText(line.get("transportMethod"), "transportMethod");
+            String vehicle = options.path("transportMethodToVehicle").path(method).asText("");
+            if (vehicle.isBlank()) {
+                throw new IllegalArgumentException("不支持该交通工具: " + method);
+            }
+            String area = requiredText(line.get("travelArea"), "travelArea");
+            String areaNumber = requiredText(options.path("travelAreaToNumber").path(area).textValue(),
+                    "travelAreaToNumber[" + area + "]");
+            String seat = requiredText(line.get("seatGrade"), "seatGrade");
+            var seatRef = options.path("seatGradeToRef").path(seat);
+            var entryTemplate = json.createObjectNode().put("triparea_number", areaNumber);
+            entryTemplate.putArray("mulseatgrade").addObject()
+                    .put("id", requiredText(seatRef.path("id").textValue(), "seatGradeToRef[" + seat + "].id"))
+                    .put("number", requiredText(seatRef.path("number").textValue(), "seatGradeToRef[" + seat + "].number"));
+            if (line.get("remark") instanceof String remark && !remark.isBlank()) {
+                entryTemplate.put("comment", remark);
+            }
+            trip.put("vehicle", vehicle).put("tripexpenseitem_number", tripItem).put("tripentryarea_number", areaNumber);
+            var entries = trip.putArray("entryentity");
+            BigDecimal total = addTravelEntry(entries, entryTemplate, line.get("transportAmount"),
+                    options.path("transportExpenseItemByVehicle").path(vehicle), taxRates);
+            total = total.add(addTravelEntry(entries, entryTemplate, line.get("lodgingAmount"), fixedItems.path("lodging"), taxRates));
+            total = total.add(addTravelEntry(entries, entryTemplate, line.get("otherAmount"), fixedItems.path("other"), taxRates));
+            if (index == 0) {
+                total = total.add(addTravelEntry(entries, entryTemplate, fields.get("mealAllowance"), fixedItems.path("meal"), taxRates));
+                total = total.add(addTravelEntry(entries, entryTemplate, fields.get("localTransportAllowance"),
+                        fixedItems.path("localTransport"), taxRates));
+                total = total.add(addTravelEntry(entries, entryTemplate, fields.get("additionalExpenseAmount"),
+                        fixedItems.path("other"), taxRates));
+            }
+            if (entries.isEmpty()) {
+                throw new IllegalArgumentException("Travel detail " + (index + 1) + " has no reimbursable amounts");
+            }
+            putTravelNumber(trip, "triporiamount", total);
+            putTravelNumber(trip, "tripamount", total);
+        }
+        return payload;
+    }
+
+    private static BigDecimal addTravelEntry(ArrayNode entries, ObjectNode template, Object value,
+                                             JsonNode item, JsonNode taxRates) {
+        BigDecimal amount = value == null ? BigDecimal.ZERO : new BigDecimal(value.toString());
+        if (amount.signum() <= 0) {
+            return BigDecimal.ZERO;
+        }
+        amount = amount.setScale(2, RoundingMode.HALF_UP);
+        String itemNumber = requiredText(item.textValue(), "expenseitem_number");
+        BigDecimal taxRate = new BigDecimal(taxRates.path(itemNumber).asText("0"));
+        BigDecimal netAmount = taxRate.signum() > 0
+                ? amount.divide(BigDecimal.ONE.add(taxRate.movePointLeft(2)), 2, RoundingMode.HALF_UP)
+                : amount;
+        var entry = template.deepCopy().put("expenseitem_number", itemNumber);
+        putTravelNumber(entry, "notaxamount", netAmount);
+        putTravelNumber(entry, "taxrate", taxRate);
+        putTravelNumber(entry, "taxamount", amount.subtract(netAmount));
+        putTravelNumber(entry, "orientryamount", amount);
+        putTravelNumber(entry, "entryamount", amount);
+        entries.add(entry);
+        return amount;
+    }
+
+    private static void putTravelNumber(ObjectNode node, String field, BigDecimal number) {
+        String plain = number.stripTrailingZeros().toPlainString();
+        BigDecimal decimal = new BigDecimal(plain);
+        if (plain.equals(decimal.toString())) {
+            node.put(field, decimal);
+        } else {
+            // Jackson's default decimal serializer uses exponent notation for very small numbers.
+            node.putRawValue(field, new RawValue(plain));
+        }
     }
 
     private static void addReceiverEntry(ObjectNode data, Map<String, Object> fields, JsonNode config,

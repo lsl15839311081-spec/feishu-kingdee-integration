@@ -161,5 +161,89 @@
       "paymentReason": "widget16510492382000001",
       "amount": "widget16510492513760001"
     }
+  },
+  "908D8523-32F6-46CC-B43F-186E7733FFE6": {
+    "type": "TRAVEL",
+    "currency": "CNY",
+    "deriveAmountFromLines": true,
+    "fields": {
+      "travelRequestRef": "widget17918911609280001",
+      "expenseReason": "widget16510509704570001",
+      "projectName": "widget17920722760310001",
+      "additionalExpenseReason": "widget17921351602580001",
+      "mealAllowance": "widget17918917875630001",
+      "localTransportAllowance": "widget17918942046240001",
+      "additionalExpenseAmount": "widget17921350986820001"
+    },
+    "detailControlId": "widget16510509950440001",
+    "lineFields": {
+      "departureDate": "widget17920724019330001",
+      "departureLocation": "widget17920742166920001",
+      "arrivalDate": "widget17920724294260001",
+      "arrivalLocation": "widget17920742228600001",
+      "travelerCount": "widget17920724501210001",
+      "transportMethod": "widget17920725357270001",
+      "travelArea": "widget17983041578220001",
+      "seatGrade": "widget17983042724350001",
+      "transportAmount": "widget17918915363570001",
+      "lodgingAmount": "widget17920728426040001",
+      "otherAmount": "widget17920728909670001",
+      "remark": "widget17918925499240001"
+    },
+    "kingdeeReadback": {
+      "expenseItems": {
+        "sourceNameToCode": {
+          "差旅费": "FYXM0015"
+        }
+      },
+      "travelOptions": {
+        "transportMethodToVehicle": {
+          "飞机": "1"
+        },
+        "travelAreaToNumber": {
+          "港澳台": "001",
+          "特殊城市": "002",
+          "省会城市": "003",
+          "其他城市": "004"
+        },
+        "seatGradeToRef": {
+          "经济舱": {
+            "id": "916604931358779392",
+            "number": "03"
+          }
+        },
+        "transportExpenseItemByVehicle": {
+          "1": "001",
+          "5": "005",
+          "6": "006",
+          "8": "008"
+        },
+        "fixedItemByKind": {
+          "lodging": "002",
+          "other": "007",
+          "meal": "004",
+          "localTransport": "003"
+        },
+        "tripExpenseItemTaxRate": {
+          "001": 9,
+          "005": 3,
+          "006": 9,
+          "008": 3
+        }
+      }
+    },
+    "kingdeeDraft": {
+      "path": "/v2/bo13/em/er_tripreimbursebill/b_finance_test_trip_save",
+      "sourcePointer": "/data/0/trdbizno",
+      "draftStatus": "A",
+      "uniqueSourceConfirmed": true,
+      "draftOnlyConfirmed": true,
+      "noTaxConfirmed": true,
+      "applier_number": "ID-000010",
+      "costcompany_number": "ryhk.test",
+      "triptype_number": "001",
+      "tripexpenseitem_number": "FYXM0015",
+      "bizdate": ""
+    }
   }
 }

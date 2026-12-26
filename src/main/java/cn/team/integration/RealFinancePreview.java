@@ -31,6 +31,10 @@ import org.springframework.core.io.ClassPathResource;
 class RealFinancePreview implements ApplicationRunner {
     private static final String EXPENSE_API = "/v2/bo13/em/er_dailyreimbursebill/b_finance_test_bill_";
     static final String EXPENSE_SAVE = EXPENSE_API + "save";
+    static final String TRAVEL_SAVE = "/v2/bo13/em/er_tripreimbursebill/b_finance_test_trip_save";
+    private static final List<String> TRAVEL_HEADER_AMOUNTS =
+            List.of("mealAllowance", "localTransportAllowance", "additionalExpenseAmount");
+    private static final List<String> TRAVEL_DETAIL_AMOUNTS = List.of("transportAmount", "lodgingAmount", "otherAmount");
     static final String EXPENSE_QUERY_SOURCE = EXPENSE_API + "query_trd";
     private static final String EXPENSE_QUERY_NUMBER = EXPENSE_API + "query";
     private final EnterpriseApiClient api;
@@ -133,7 +137,9 @@ class RealFinancePreview implements ApplicationRunner {
             var invoice = invoiceCheck.verify();
             boolean skipped = invoice != null && invoice.state() == PushState.INVOICE_SKIPPED;
             if (invoice != null && !skipped) return invoice;
-            document = resolveExpenseItems(document, readback.path("expenseItems").path("sourceNameToCode"));
+            if (!TRAVEL_SAVE.equals(rule.path("kingdeeDraft").path("path").asText())) {
+                document = resolveExpenseItems(document, readback.path("expenseItems").path("sourceNameToCode"));
+            }
             var result = saveTestDraft(document, rule);
             if (result.outcome() == RealFinanceKingdeeDocuments.Outcome.UNCONFIRMED) {
                 return new PushResult(PushState.PUSH_FAILED, null, result.errorType());
@@ -277,16 +283,26 @@ class RealFinancePreview implements ApplicationRunner {
             throw new IllegalStateException("Draft saving requires a configured expense template and Kingdee test account");
         }
         var amount = new BigDecimal(document.fields().get("amount").toString());
+        boolean travel = TRAVEL_SAVE.equals(config.path("path").asText());
         if (!"CNY".equals(document.fields().get("currency"))
                 || !rule.path("kingdeeReadback").has("expenseItems")
-                || document.lines().stream().anyMatch(line -> !(line.get("expenseItemCode") instanceof String code)
+                || !travel && document.lines().stream().anyMatch(line -> !(line.get("expenseItemCode") instanceof String code)
                     || code.isBlank())) {
             throw new IllegalStateException("Draft saving requires a CNY test approval and verified expense items");
         }
         var detailTotal = document.lines().stream()
                 .map(line -> new BigDecimal(line.get("amount").toString()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (detailTotal.compareTo(amount) != 0) {
+        var expectedDetail = amount;
+        if (travel) {
+            for (String key : TRAVEL_HEADER_AMOUNTS) {
+                Object value = document.fields().get(key);
+                if (value != null) {
+                    expectedDetail = expectedDetail.subtract(new BigDecimal(value.toString()));
+                }
+            }
+        }
+        if (detailTotal.compareTo(expectedDetail) != 0) {
             throw new IllegalArgumentException("Kingdee draft detail total does not match the approval amount");
         }
         if (config.path("draftStatus").asText().isBlank()) {
@@ -295,8 +311,19 @@ class RealFinancePreview implements ApplicationRunner {
         var lookup = rule.path("kingdeeReadback").path("documents");
         boolean verifiedApi = EXPENSE_SAVE.equals(config.path("path").asText());
         String source = expenseSource(document, lookup);
-        var payload = verifiedApi ? RealFinanceDraftPayload.expense(document, source, config, json)
-                : RealFinanceDraftPayload.build(document, config, json);
+        ObjectNode payload;
+        if (travel) {
+            var travelConfig = (ObjectNode) config.deepCopy();
+            travelConfig.set("kingdeeReadback", rule.path("kingdeeReadback"));
+            if ("/data/trdbizno".equals(travelConfig.path("sourcePointer").asText())) {
+                travelConfig.put("sourcePointer", "/data/0/trdbizno");
+            }
+            config = travelConfig;
+            payload = RealFinanceDraftPayload.travel(document, source, config, json);
+        } else {
+            payload = verifiedApi ? RealFinanceDraftPayload.expense(document, source, config, json)
+                    : RealFinanceDraftPayload.build(document, config, json);
+        }
         var documents = new RealFinanceKingdeeDocuments(api, json);
         var result = documents.saveDraft(source, amount, lookup, config, payload, true);
         if (result.outcome() == RealFinanceKingdeeDocuments.Outcome.UNCONFIRMED) {
@@ -413,8 +440,11 @@ class RealFinancePreview implements ApplicationRunner {
             throw new IllegalArgumentException("Missing Feishu applicant");
         }
         JsonNode form = form(approval);
-        var fields = values(form, rule.path("fields"),
-                business == Models.Business.PAYMENT ? rule.path("fieldValuePointers") : null);
+        boolean travel = "TRAVEL".equals(type) && TRAVEL_SAVE.equals(rule.path("kingdeeDraft").path("path").asText());
+        boolean deriveTravelAmount = travel && rule.path("deriveAmountFromLines").asBoolean(false);
+        var fields = deriveTravelAmount ? values(form, rule.path("fields"), null, false, TRAVEL_HEADER_AMOUNTS)
+                : values(form, rule.path("fields"),
+                        business == Models.Business.PAYMENT ? rule.path("fieldValuePointers") : null);
         if (business == Models.Business.EXPENSE) {
             fields.put("expenseType", type);
             if (rule.hasNonNull("currency")) {
@@ -427,6 +457,8 @@ class RealFinancePreview implements ApplicationRunner {
         JsonNode included = rule.path("includedTravelExtras");
         if (!included.isMissingNode()) {
             fields.put("includedTravelExtras", json.convertValue(included, Object.class));
+        } else if (travel) {
+            fields.put("includedTravelExtras", TRAVEL_HEADER_AMOUNTS.stream().filter(fields::containsKey).toList());
         }
         JsonNode details = control(form, rule.path("detailControlId").asText());
         if (!details.isArray() || details.isEmpty()) {
@@ -434,10 +466,17 @@ class RealFinancePreview implements ApplicationRunner {
         }
         var lines = new ArrayList<Map<String, Object>>();
         for (JsonNode row : details) {
-            lines.add(values(row, rule.path("lineFields"),
-                    business == Models.Business.PAYMENT ? rule.path("lineValuePointers") : null));
+            lines.add(deriveTravelAmount ? values(row, rule.path("lineFields"), null, false, TRAVEL_DETAIL_AMOUNTS)
+                    : values(row, rule.path("lineFields"),
+                            business == Models.Business.PAYMENT ? rule.path("lineValuePointers") : null));
         }
-        if (rule.path("deriveAmountFromLines").asBoolean(false) && !fields.containsKey("amount")) {
+        if (deriveTravelAmount && !fields.containsKey("amount")) {
+            BigDecimal total = sumTravelAmounts(fields, TRAVEL_HEADER_AMOUNTS);
+            for (var line : lines) {
+                total = total.add(sumTravelAmounts(line, TRAVEL_DETAIL_AMOUNTS));
+            }
+            fields.put("amount", total);
+        } else if (rule.path("deriveAmountFromLines").asBoolean(false) && !fields.containsKey("amount")) {
             BigDecimal total = BigDecimal.ZERO;
             for (Map<String, Object> line : lines) {
                 if (!(line.get("amount") instanceof Number amount)) {
@@ -471,6 +510,16 @@ class RealFinancePreview implements ApplicationRunner {
         var mapped = new LinkedHashMap<>(document.fields());
         mapped.putAll(extras);
         return new Models.DocumentRequest(instanceId, business, mapped, document.target(), document.lines());
+    }
+
+    private static BigDecimal sumTravelAmounts(Map<String, Object> fields, List<String> keys) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (String key : keys) {
+            if (fields.get(key) instanceof BigDecimal amount) {
+                total = total.add(amount);
+            }
+        }
+        return total;
     }
 
     private JsonNode form(JsonNode approval) throws Exception {
@@ -508,6 +557,11 @@ class RealFinancePreview implements ApplicationRunner {
     }
 
     private Map<String, Object> values(JsonNode controls, JsonNode mapping, JsonNode valuePointers, boolean optional) {
+        return values(controls, mapping, valuePointers, optional, List.of());
+    }
+
+    private Map<String, Object> values(JsonNode controls, JsonNode mapping, JsonNode valuePointers, boolean optional,
+                                       List<String> optionalAmounts) {
         var fields = new LinkedHashMap<String, Object>();
         if (optional && (mapping.isMissingNode() || mapping.isNull() || mapping.isObject() && mapping.isEmpty())) {
             return fields;
@@ -516,9 +570,10 @@ class RealFinancePreview implements ApplicationRunner {
             throw new IllegalArgumentException("Missing finance control mapping");
         }
         mapping.fields().forEachRemaining(field -> {
-            JsonNode value = optional ? findControl(controls, field.getValue().asText())
+            boolean optionalAmount = optionalAmounts.contains(field.getKey());
+            JsonNode value = optional || optionalAmount ? findControl(controls, field.getValue().asText())
                     : control(controls, field.getValue().asText());
-            if (optional && isEmptyControlValue(value)) return;
+            if ((optional || optionalAmount) && isEmptyControlValue(value)) return;
             if (valuePointers != null && valuePointers.has(field.getKey())) {
                 String pointer = valuePointers.path(field.getKey()).asText();
                 if (!pointer.startsWith("/")) throw missingPointerValue(field.getKey());
@@ -526,7 +581,7 @@ class RealFinancePreview implements ApplicationRunner {
                 if (optional && isEmptyControlValue(value)) return;
                 if (value.isMissingNode() || value.isNull()) throw missingPointerValue(field.getKey());
             }
-            Object normalized = json.convertValue(value, Object.class);
+            Object normalized = optionalAmount ? new BigDecimal(value.asText().strip()) : json.convertValue(value, Object.class);
             if (("expenseDate".equals(field.getKey()) || "paymentDate".equals(field.getKey())) && value.isTextual() && value.asText().contains("T")) {
                 normalized = java.time.OffsetDateTime.parse(value.asText()).toLocalDate().toString();
             }
