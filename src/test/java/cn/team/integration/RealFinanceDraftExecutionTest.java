@@ -3,12 +3,15 @@ package cn.team.integration;
 import cn.team.integration.business.finance.FinanceService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
@@ -19,6 +22,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -117,6 +121,80 @@ class RealFinanceDraftExecutionTest {
                 """), "FINANCE:202601010001");
         verify(api, never()).queryKingdee(eq(LOOKUP), any());
         assertEquals(Map.of("state", "MATCHED", "documentNo", "BX-1"), delivery.checkFinance(INSTANCE));
+    }
+
+    @Test
+    void checksTravelDetailAgainstTotalLessAllowancesAndSavesWithoutDetailItemCode() throws Exception {
+        when(api.pointsToKingdeeTestAccount()).thenReturn(true);
+        var rule = travelRule();
+        var fields = new LinkedHashMap<String, Object>(Map.of("amount", 1500, "currency", "CNY",
+                "expenseType", "TRAVEL", "expenseReason", "出差试推", "mealAllowance", 100));
+        var document = new Models.DocumentRequest(INSTANCE, Models.Business.EXPENSE, fields, null,
+                List.of(Map.of("departureDate", "2026-12-23", "arrivalDate", "2026-12-26",
+                        "transportMethod", "飞机", "travelArea", "特殊城市", "seatGrade", "经济舱",
+                        "transportAmount", 1000, "lodgingAmount", 500, "amount", 1500)));
+
+        var mismatch = assertThrows(IllegalArgumentException.class, () -> runner.saveTestDraft(document, rule));
+        assertEquals("Kingdee draft detail total does not match the approval amount", mismatch.getMessage());
+        verify(api, never()).saveKingdee(anyString(), any(), anyString());
+
+        fields.put("mealAllowance", 0);
+        var saved = json.readTree(PRESENT);
+        ((ObjectNode) saved.at("/rows/0")).put("amount", 1500);
+        when(api.queryKingdee(eq(DOCUMENTS), any(ObjectNode.class))).thenReturn(json.readTree(ABSENT), saved);
+        assertEquals(RealFinancePreview.PushState.PUSHED_CREATED, runner.checkExpense(document, rule, true, () -> null).state());
+        var payload = ArgumentCaptor.forClass(ObjectNode.class);
+        verify(api).saveKingdee(eq(RealFinancePreview.TRAVEL_SAVE), payload.capture(), eq("FINANCE:" + INSTANCE));
+        assertEquals(2, payload.getValue().at("/data/0/tripentry/0/entryentity").size());
+    }
+
+    @Test
+    void derivesAndPushesATravelTotalWithAnAllowanceWithoutReadingTheFormula() throws Exception {
+        when(api.pointsToKingdeeTestAccount()).thenReturn(true);
+        var rules = json.createObjectNode().set("TRAVEL", travelRule());
+        when(api.config("finance-preview.json")).thenReturn(rules);
+        var approval = json.readTree("""
+                {"instance_code":"TEST-INSTANCE","approval_code":"TRAVEL","status":"APPROVED",
+                 "open_id":"TEST-APPLICANT","form":[{"id":"total","type":"formula","value":{"result":1}},
+                  {"id":"reason","value":"出差试推"},{"id":"meal","value":"100"},{"id":"local","value":""},
+                  {"id":"rows","value":[[
+                  {"id":"departure","value":"2026-12-23"},{"id":"arrival","value":"2026-12-26"},
+                  {"id":"transport","value":"飞机"},{"id":"area","value":"特殊城市"},{"id":"seat","value":"经济舱"},
+                  {"id":"fare","value":1000},{"id":"lodging","value":500},{"id":"other","value":null}]]}]}
+                """);
+        var saved = json.readTree(PRESENT);
+        ((ObjectNode) saved.at("/rows/0")).put("amount", 1600);
+        when(api.queryKingdee(eq(DOCUMENTS), any(ObjectNode.class))).thenReturn(json.readTree(ABSENT), saved);
+
+        assertEquals(new BigDecimal("1600"), runner.preview(approval, rules).fields().get("amount"));
+        assertEquals(RealFinancePreview.PushState.PUSHED_CREATED, capture.pushExpense(approval, true).state());
+        verify(api).saveKingdee(eq(RealFinancePreview.TRAVEL_SAVE), org.mockito.ArgumentMatchers.argThat(body ->
+                body instanceof ObjectNode payload
+                        && "004".equals(payload.at("/data/0/tripentry/0/entryentity/2/expenseitem_number").asText())),
+                eq("FINANCE:" + INSTANCE));
+    }
+
+    private ObjectNode travelRule() throws Exception {
+        var rule = (ObjectNode) json.readTree("""
+                {"type":"TRAVEL","currency":"CNY","deriveAmountFromLines":true,
+                 "fields":{"expenseReason":"reason","mealAllowance":"meal","localTransportAllowance":"local"},
+                 "detailControlId":"rows","lineFields":{"departureDate":"departure","arrivalDate":"arrival",
+                   "transportMethod":"transport","travelArea":"area","seatGrade":"seat",
+                   "transportAmount":"fare","lodgingAmount":"lodging","otherAmount":"other"},
+                 "kingdeeDraft":{"draftStatus":"DRAFT","sourcePointer":"/data/0/trdbizno","draftOnlyConfirmed":true,
+                   "uniqueSourceConfirmed":true,"applier_number":"EMP-1","costcompany_number":"CO-1",
+                   "triptype_number":"001","tripexpenseitem_number":"FYXM0015"},
+                 "kingdeeReadback":{"expenseItems":{"sourceNameToCode":{"差旅费":"FYXM0015"}},
+                   "travelOptions":{"transportMethodToVehicle":{"飞机":"1"},"travelAreaToNumber":{"特殊城市":"002"},
+                     "seatGradeToRef":{"经济舱":{"id":"916604931358779392","number":"03"}},
+                     "transportExpenseItemByVehicle":{"1":"001"},"fixedItemByKind":{"lodging":"002","meal":"004"}},
+                   "documents":{"request":{"source":""},"inputFields":{"source":"/source"},"rowsPointer":"/rows",
+                     "sourcePointer":"/source","numberPointer":"/number","statusPointer":"/status","amountPointer":"/amount",
+                     "lastPagePointer":"/lastPage","totalCountPointer":"/totalCount","completeExactQuery":true}}}
+                """);
+        ((ObjectNode) rule.path("kingdeeDraft")).put("path", RealFinancePreview.TRAVEL_SAVE);
+        ((ObjectNode) rule.at("/kingdeeReadback/documents")).put("path", DOCUMENTS);
+        return rule;
     }
 
     private void configure() throws Exception {
