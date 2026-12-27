@@ -35,6 +35,8 @@ class RealFinancePreview implements ApplicationRunner {
     private static final List<String> TRAVEL_HEADER_AMOUNTS =
             List.of("mealAllowance", "localTransportAllowance", "additionalExpenseAmount");
     private static final List<String> TRAVEL_DETAIL_AMOUNTS = List.of("transportAmount", "lodgingAmount", "otherAmount");
+    private static final List<String> DATE_FIELDS =
+            List.of("expenseDate", "paymentDate", "departureDate", "arrivalDate");
     static final String EXPENSE_QUERY_SOURCE = EXPENSE_API + "query_trd";
     private static final String EXPENSE_QUERY_NUMBER = EXPENSE_API + "query";
     private final EnterpriseApiClient api;
@@ -582,7 +584,7 @@ class RealFinancePreview implements ApplicationRunner {
                 if (value.isMissingNode() || value.isNull()) throw missingPointerValue(field.getKey());
             }
             Object normalized = optionalAmount ? new BigDecimal(value.asText().strip()) : json.convertValue(value, Object.class);
-            if (("expenseDate".equals(field.getKey()) || "paymentDate".equals(field.getKey())) && value.isTextual() && value.asText().contains("T")) {
+            if (DATE_FIELDS.contains(field.getKey()) && value.isTextual() && value.asText().contains("T")) {
                 normalized = java.time.OffsetDateTime.parse(value.asText()).toLocalDate().toString();
             }
             fields.put(field.getKey(), normalized);
