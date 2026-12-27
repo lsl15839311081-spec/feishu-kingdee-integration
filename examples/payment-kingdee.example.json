@@ -5,6 +5,7 @@
   "username": "",
   "accountId": "",
   "billNumberPrefix": "FKSQ-",
+  "paymentTypeNumber": "999",
   "applyCause": "付款申请",
   "defaultOrgCode": "ryhk.test",
   "defaultPayeeType": "bos_user",
@@ -17,7 +18,7 @@
     "sign": "", "isshowsign": true, "priceprecision": 2, "amtprecision": 2
   },
   "payeeBindings": {
-    "bos_user": {"codeField": ""},
-    "bd_supplier": {"codeField": ""}
+    "bos_user": {"codeField": "e_rectunit_number"},
+    "bd_supplier": {"codeField": "e_rectunit_number"}
   }
 }
