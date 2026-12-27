@@ -187,6 +187,17 @@ final class RealFinanceDraftPayload {
             entry.put(mapping.path("accountName").asText("payeraccountname"), accountName);
         }
         entry.put(mapping.path("amount").asText("oricreceiveamount"), total.toPlainString());
+        var constants = config.path("constants");
+        if (constants.isObject() && !constants.isEmpty()) {
+            constants.fields().forEachRemaining(field -> {
+                var value = field.getValue();
+                if (value.isObject() || value.isArray()) {
+                    entry.set(field.getKey(), value.deepCopy());
+                } else if (value.isTextual() && !value.asText().isBlank()) {
+                    entry.put(field.getKey(), value.asText());
+                }
+            });
+        }
     }
 
     private static String requiredText(Object value, String name) {
