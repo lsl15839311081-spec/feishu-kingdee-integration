@@ -32,6 +32,8 @@ class RealFinancePreview implements ApplicationRunner {
     private static final String EXPENSE_API = "/v2/bo13/em/er_dailyreimbursebill/b_finance_test_bill_";
     static final String EXPENSE_SAVE = EXPENSE_API + "save";
     static final String TRAVEL_SAVE = "/v2/bo13/em/er_tripreimbursebill/b_finance_test_trip_save";
+    static final String TRAVEL_QUERY_SOURCE =
+            "/v2/bo13/em/er_tripreimbursebill/b_finance_test_trip_query_trd";
     private static final List<String> TRAVEL_HEADER_AMOUNTS =
             List.of("mealAllowance", "localTransportAllowance", "additionalExpenseAmount");
     private static final List<String> TRAVEL_DETAIL_AMOUNTS = List.of("transportAmount", "lodgingAmount", "otherAmount");
@@ -258,15 +260,18 @@ class RealFinancePreview implements ApplicationRunner {
     }
 
     private void addVerifiedExpenseQuery(ObjectNode rules) {
-        var query = expenseQuery(EXPENSE_QUERY_SOURCE, "source", "trdbizno");
+        var expenseQuery = expenseQuery(EXPENSE_QUERY_SOURCE, "source", "trdbizno");
+        var travelQuery = travelQuery();
         for (var candidate : rules) {
             if (candidate instanceof ObjectNode rule
                     && Set.of("MEETING_TRAINING", "GENERAL", "TRAVEL").contains(rule.path("type").asText())
                     && (!rule.has("kingdeeReadback") || rule.path("kingdeeReadback").isObject())) {
                 var readback = rule.withObjectProperty("kingdeeReadback");
                 String path = readback.path("documents").path("path").asText();
-                if (!readback.has("documents") || EXPENSE_QUERY_NUMBER.equals(path)) {
-                    readback.set("documents", query);
+                boolean travel = "TRAVEL".equals(rule.path("type").asText());
+                if (!readback.has("documents") || EXPENSE_QUERY_NUMBER.equals(path)
+                        || (travel && EXPENSE_QUERY_SOURCE.equals(path))) {
+                    readback.set("documents", (travel ? travelQuery : expenseQuery).deepCopy());
                 }
                 if (rule.path("kingdeeDraft") instanceof ObjectNode draft && (!draft.has("path")
                         || draft.path("path").asText().endsWith("/b_finance_test_bill_save"))) {
@@ -274,6 +279,12 @@ class RealFinancePreview implements ApplicationRunner {
                 }
             }
         }
+    }
+
+    private ObjectNode travelQuery() {
+        var contract = expenseQuery(TRAVEL_QUERY_SOURCE, "source", "trdbizno");
+        contract.remove("amountPointer");
+        return contract;
     }
 
     private ObjectNode expenseQuery(String path, String input, String parameter) {
@@ -349,7 +360,8 @@ class RealFinancePreview implements ApplicationRunner {
     }
 
     static String expenseSource(Models.DocumentRequest document, JsonNode lookup) {
-        if (EXPENSE_QUERY_SOURCE.equals(lookup.path("path").asText())) {
+        String path = lookup.path("path").asText();
+        if (EXPENSE_QUERY_SOURCE.equals(path) || TRAVEL_QUERY_SOURCE.equals(path)) {
             return document.fields().getOrDefault("approvalSerialNo", document.instanceId()).toString();
         }
         return document.instanceId();

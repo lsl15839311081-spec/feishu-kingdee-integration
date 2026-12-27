@@ -56,7 +56,10 @@ final class RealFinanceKingdeeDocuments {
         String sourcePointer = pointer(contract, "sourcePointer");
         String numberPointer = pointer(contract, "numberPointer");
         String statusPointer = pointer(contract, "statusPointer");
-        String amountPointer = pointer(contract, "amountPointer");
+        String amountPointer = contract.path("amountPointer").asText();
+        if (!amountPointer.isEmpty()) {
+            amountPointer = pointer(contract, "amountPointer");
+        }
         var rows = queries.query(contract, Map.of(lookupKey, json.getNodeFactory().textNode(lookupValue)));
         if (rows.isEmpty()) {
             return Optional.empty();
@@ -75,6 +78,9 @@ final class RealFinanceKingdeeDocuments {
         }
         if ("billNumber".equals(lookupKey) && !lookupValue.equals(number)) {
             throw new IllegalStateException("Kingdee document number does not match the lookup");
+        }
+        if (amountPointer.isEmpty()) {
+            return Optional.of(new Document(number, status));
         }
         BigDecimal actualAmount;
         try {
