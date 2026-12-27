@@ -189,6 +189,13 @@
   "908D8523-32F6-46CC-B43F-186E7733FFE6": {
     "type": "TRAVEL",
     "currency": "CNY",
+    "receiverFields": {
+      "payType": "name:支付方式",
+      "payee": "name:收款人",
+      "bankName": "name:开户银行",
+      "bankAccount": "name:银行账号",
+      "accountName": "name:账户名称"
+    },
     "deriveAmountFromLines": true,
     "fields": {
       "expenseReason": "widget16510509704570001",
@@ -263,7 +270,17 @@
       "costcompany_number": "ryhk.test",
       "triptype_number": "001",
       "tripexpenseitem_number": "FYXM0015",
-      "bizdate": ""
+      "bizdate": "",
+      "receiverEntry": {
+        "entryName": "accountentry",
+        "payeeType": "bd_supplier",
+        "fields": {
+          "payee": "payername",
+          "bankAccount": "payeraccount",
+          "accountName": "payeraccountname",
+          "amount": "oricreceiveamount"
+        }
+      }
     }
   }
 }

@@ -89,6 +89,7 @@ final class RealFinanceDraftPayload {
         var trips = data.putArray("tripentry");
         var fixedItems = options.path("fixedItemByKind");
         var taxRates = options.path("tripExpenseItemTaxRate");
+        BigDecimal grandTotal = BigDecimal.ZERO;
         for (int index = 0; index < lines.size(); index++) {
             var line = lines.get(index);
             var trip = trips.addObject();
@@ -129,7 +130,9 @@ final class RealFinanceDraftPayload {
             }
             putTravelNumber(trip, "triporiamount", total);
             putTravelNumber(trip, "tripamount", total);
+            grandTotal = grandTotal.add(total);
         }
+        addReceiverEntry(data, fields, config.path("receiverEntry"), grandTotal);
         return payload;
     }
 
