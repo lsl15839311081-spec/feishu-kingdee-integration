@@ -191,10 +191,7 @@
     "currency": "CNY",
     "deriveAmountFromLines": true,
     "fields": {
-      "travelRequestRef": "widget17918911609280001",
       "expenseReason": "widget16510509704570001",
-      "projectName": "widget17920722760310001",
-      "additionalExpenseReason": "widget17921351602580001",
       "mealAllowance": "widget17918917875630001",
       "localTransportAllowance": "widget17918942046240001",
       "additionalExpenseAmount": "widget17921350986820001"
