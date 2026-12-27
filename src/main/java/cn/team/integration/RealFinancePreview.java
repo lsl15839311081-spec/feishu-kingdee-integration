@@ -153,8 +153,16 @@ class RealFinancePreview implements ApplicationRunner {
         } catch (Exception failure) {
             if (!push) throw failure;
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
-            return new PushResult(PushState.PUSH_FAILED, null, failure.getClass().getSimpleName());
+            LoggerFactory.getLogger(RealFinancePreview.class).warn("Finance push failed: {}", failure.getMessage(), failure);
+            return new PushResult(PushState.PUSH_FAILED, null, failureType(failure));
         }
+    }
+
+    static String failureType(Exception failure) {
+        String message = failure.getMessage();
+        if (message == null || message.isBlank()) return failure.getClass().getSimpleName();
+        String text = failure.getClass().getSimpleName() + ": " + message.replaceAll("\\s+", " ").strip();
+        return text.length() <= 120 ? text : text.substring(0, 120);
     }
 
     Models.DocumentRequest prepare(JsonNode approval, JsonNode rules) throws Exception {

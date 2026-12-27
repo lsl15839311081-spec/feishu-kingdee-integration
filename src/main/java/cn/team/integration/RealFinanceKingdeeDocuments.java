@@ -122,13 +122,20 @@ final class RealFinanceKingdeeDocuments {
             return new Result(Outcome.UNCONFIRMED, null, interrupted.getClass().getSimpleName());
         } catch (Exception uncertain) {
             // A failed response can follow a successful write. Reconcile before permitting another attempt.
-            errorType = uncertain.getClass().getSimpleName();
+            errorType = failureType(uncertain);
         }
         var verified = find(source, amount, lookup);
         if (verified.isPresent() && (!reportSaveFailure || errorType == null)) {
             return new Result(Outcome.VERIFIED_AFTER_SAVE, verified.get(), null);
         }
         return new Result(Outcome.UNCONFIRMED, null, errorType);
+    }
+
+    private static String failureType(Exception failure) {
+        String message = failure.getMessage();
+        if (message == null || message.isBlank()) return failure.getClass().getSimpleName();
+        String text = failure.getClass().getSimpleName() + ": " + message.replaceAll("\\s+", " ").strip();
+        return text.length() <= 120 ? text : text.substring(0, 120);
     }
 
     static String billNumberForSource(String source) {

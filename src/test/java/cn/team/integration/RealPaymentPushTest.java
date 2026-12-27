@@ -206,6 +206,12 @@ class RealPaymentPushTest {
                 """, source);
         assertEquals(state, row.get("push_state"));
         assertEquals(number, row.get("document_no"));
-        assertEquals(errorType, row.get("error_type"));
+        Object storedError = row.get("error_type");
+        if ("PUSH_FAILED".equals(state) && errorType != null) {
+            assertTrue(errorType.equals(storedError)
+                    || storedError instanceof String text && text.startsWith(errorType + ": "));
+        } else {
+            assertEquals(errorType, storedError);
+        }
     }
 }

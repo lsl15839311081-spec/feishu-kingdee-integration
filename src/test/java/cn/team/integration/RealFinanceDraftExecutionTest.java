@@ -68,7 +68,7 @@ class RealFinanceDraftExecutionTest {
 
     @Test
     void savesExpenseUsingVerifiedFieldsAndReconcilesBySource() throws Exception {
-        String code = "A03BA632-F22F-4788-A211-C75BCF8133CB";
+        String code = "TEST-VERIFIED-EXPENSE";
         String querySource = "/v2/bo13/em/er_dailyreimbursebill/b_finance_test_bill_query_trd";
         when(api.pointsToKingdeeTestAccount()).thenReturn(true);
         var approval = (ObjectNode) json.readTree("""
@@ -390,8 +390,11 @@ class RealFinanceDraftExecutionTest {
         mappings.put("办公费", "TEST-OFFICE");
         when(api.queryKingdee(eq(DOCUMENTS), any(ObjectNode.class))).thenReturn(json.readTree(ABSENT));
         ReflectionTestUtils.setField(capture, "autoSaveExpenseDraft", true);
-        assertEquals(Map.of("state", "PUSH_FAILED", "errorType", "IllegalArgumentException"),
-                delivery().pushFinance(INSTANCE));
+        var result = delivery().pushFinance(INSTANCE);
+        assertEquals("PUSH_FAILED", result.get("state"));
+        String errorType = result.get("errorType");
+        assertTrue("IllegalArgumentException".equals(errorType)
+                || errorType != null && errorType.startsWith("IllegalArgumentException: "));
         verify(api, never()).saveKingdee(anyString(), any(), anyString());
     }
 
@@ -399,14 +402,21 @@ class RealFinanceDraftExecutionTest {
     void saveFailureIsAnHttp200WithTheErrorType() throws Exception {
         configure();
         when(api.queryKingdee(eq(DOCUMENTS), any(ObjectNode.class))).thenReturn(json.readTree(ABSENT));
-        when(api.saveKingdee(eq(SAVE), any(), anyString())).thenThrow(new java.io.IOException());
+        String errorPrefix = "IllegalStateException: 金蝶接口失败: TEST-001 - ";
+        String expectedError = errorPrefix + "拒收".repeat(60);
+        when(api.saveKingdee(eq(SAVE), any(), anyString())).thenThrow(
+                new IllegalStateException("金蝶接口失败: TEST-001 - \n\t" + "拒收".repeat(60)));
         ReflectionTestUtils.setField(capture, "autoSaveExpenseDraft", true);
         org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(delivery()).build()
                 .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .post("/api/delivery/common/approvals/" + INSTANCE + "/finance-check"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
-                        .json("{\"state\":\"PUSH_FAILED\",\"errorType\":\"IOException\"}"));
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.state")
+                        .value("PUSH_FAILED"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.errorType")
+                        .value(expectedError.substring(0, 120)));
+        assertEquals(expectedError.substring(0, 120), db.queryForObject(
+                "SELECT error_type FROM finance_push_status WHERE instance_id=?", String.class, INSTANCE));
     }
 
     private CommonDeliveryApi delivery() throws Exception {
