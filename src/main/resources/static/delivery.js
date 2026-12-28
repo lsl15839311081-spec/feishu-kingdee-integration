@@ -253,7 +253,8 @@ function renderCommonApprovals() {
   if (finance && (approved || x.finance_state)) {
    const local = financeChecks.get(x.instance_id);
    const status = local?.pending || !x.finance_state || (activeModule === "PAYMENT" && local) ? local :
-    {state:x.finance_state, documentNo:x.finance_document_no, invoiceStatus:x.finance_invoice_status};
+    {state:x.finance_state, documentNo:x.finance_document_no, invoiceStatus:x.finance_invoice_status,
+     errorType:x.finance_error_type};
    const label = document.createElement("span");
    const documentNo = status?.documentNo;
    label.textContent = status?.pending ? "正在处理…" : financeCheckLabels[status?.state] || "未处理";
@@ -261,6 +262,7 @@ function renderCommonApprovals() {
    if (documentNo && status.state === "PUSHED_CREATED") label.textContent += " · 单号 " + documentNo;
    if (documentNo && status.state === "PUSHED_ALREADY") label.textContent += " " + documentNo;
    if (status?.invoiceStatus === "INVOICE_SKIPPED") label.textContent += " · 无发票号，已跳过查重";
+   if (status?.state === "PUSH_FAILED" && status.errorType) label.textContent += " · " + status.errorType;
    sync.replaceChildren(label);
    if (approved) {
     const actions = activeModule === "PAYMENT"

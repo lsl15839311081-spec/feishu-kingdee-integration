@@ -157,18 +157,21 @@ class RealPaymentPushTest {
         when(kingdee.post(eq(QUERY_NUMBER), any())).thenReturn(empty());
         when(kingdee.post(eq(SAVE), any())).thenReturn(saved(NUMBER, "Add"), saved(NUMBER, "Update"));
 
-        assertEquals(Map.of("state", "PUSH_FAILED", "errorType", "IllegalStateException"), delivery.pushFinance(INSTANCE));
-        assertStored(INSTANCE, "PUSH_FAILED", null, "IllegalStateException");
+        String diagnostic = "IllegalStateException: Saved payment could not be confirmed as the expected draft.";
+        assertEquals(Map.of("state", "PUSH_FAILED", "errorType", diagnostic), delivery.pushFinance(INSTANCE));
+        assertStored(INSTANCE, "PUSH_FAILED", null, diagnostic);
         assertEquals(Map.of("state", "PUSHED_ALREADY", "documentNo", NUMBER), delivery.pushFinance(INSTANCE));
         assertStored(INSTANCE, "PUSHED_ALREADY", NUMBER, null);
     }
 
     @Test
-    void transportFailurePersistsOnlyTheExceptionType() throws Exception {
-        when(kingdee.post(eq(QUERY_SOURCE), any())).thenThrow(new IOException("Synthetic transport error"));
+    void transportFailurePersistsExceptionMessageWithinColumnLimit() throws Exception {
+        String message = "Synthetic transport error " + "x".repeat(255);
+        when(kingdee.post(eq(QUERY_SOURCE), any())).thenThrow(new IOException(message));
 
-        assertEquals(Map.of("state", "PUSH_FAILED", "errorType", "IOException"), delivery.pushFinance(INSTANCE));
-        assertStored(INSTANCE, "PUSH_FAILED", null, "IOException");
+        String diagnostic = ("IOException: " + message).substring(0, 255);
+        assertEquals(Map.of("state", "PUSH_FAILED", "errorType", diagnostic), delivery.pushFinance(INSTANCE));
+        assertStored(INSTANCE, "PUSH_FAILED", null, diagnostic);
         verify(kingdee).post(eq(QUERY_SOURCE), any());
         verifyNoMoreInteractions(kingdee);
     }

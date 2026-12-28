@@ -187,5 +187,8 @@ CREATE TABLE IF NOT EXISTS finance_push_status (
     instance_id VARCHAR(128) PRIMARY KEY,
     push_state VARCHAR(32) NOT NULL,
     document_no VARCHAR(128),
-    error_type VARCHAR(128)
+    error_type VARCHAR(255)
 );
+
+-- Upgrade existing finance push status tables created with a shorter diagnostic column.
+ALTER TABLE finance_push_status MODIFY COLUMN error_type VARCHAR(255);
