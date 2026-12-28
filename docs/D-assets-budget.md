@@ -204,3 +204,52 @@ mvn test
 - 真实资产卡片 `getList` 请求按金蝶列表接口约定同时传 `pageNo=1`、`pageSize=100`，避免只传组织过滤条件时返回 502。平台合并后曾丢失三个 D 面板的 `data-view` 属性，现已恢复，并由 `DModuleMarkupTest` 做回归保护。
 
 平台当前仍不伪造尚未获得的金蝶写入结果：资产申请单、资产变更单、清理申请单的真实建单仍需对应接口开放；真实预算方案与余额数据尚未接入，因此预算页面保持明显的 Mock 标识。
+
+## D03 资产变更接口联调进展（2026-12-28，未打通）
+
+### 已配置并授权的接口
+
+- 在测试账套新建并保存了零代码操作 API：
+  - `ap_assetchange_save`（资产变更单保存，对象 `fa_change_dept`）；
+  - `ap_assetchange_query`（资产变更单查询，按 `billno` 等于请求参数查询）。
+- 两个接口已授权给第三方应用 `fk_integration_test`（飞书金蝶联调测试）。
+- `ap_assetchange_query` 已用不存在单号实测 HTTP 200、`status=true`、`totalCount=0`。
+- `ap_assetchange_save` 的请求参数已配置：单头 `billno`、`billstatus`、`changedate`、`remark`、`changeitem`（含 `number` 子项）、`org_number`、`appliantid_number`；分录 `main_changebillentry` 下含 `m_aft_headusedept_number`、`m_bef_headusedept_number`、`m_realcardview_number`、`m_isadjustdepre`、`m_assetnumber`。候选键设置为单头 `billno` 与分录 `m_realcardview_number`。请求模板的 `data` 为数组。
+- **没有任何测试保存成功，未生成任何资产变更单，D03 没有接入 `RealBusinessDispatch`。**
+
+### 零代码保存接口当前阻塞
+
+- 多次最小请求（单号 `AC-PROBE-20261228-01`）均返回 HTTP 200 / `status=false`：
+  `引入文件的“变更详情”分录字段为空，请检查。`
+  查询 API 回查同单号 `totalCount=0`，确认未创建草稿。
+- 已排除：`data` 数组/对象包装（按“参数示例”确认应为数组）；分录不是数组（金蝶明确提示“类型为分录，应传入数组类型数据”）；记账日期（已用测试账套允许的 2026-09-30）；卡片状态（改用 READY 的旧卡 `ryhk.tes0DZSB_000004`）；前后部门相同（已用真实不同的 `Org-00002` → `Org-00004`）；`changeitem.number=headusedept`（金蝶公开资料和“可变更项目”均确认编码为 `headusedept`）。
+- 尚未确认的剩余原因：实体定义中另一个必填字段 `m_realcard`（“资产编码（隐藏）”）没有出现在零代码字段选择器的已浏览字段中，可能必须绑定但界面不可选；或还缺金蝶业务要求的隐藏字段/其他分录。需在字段选择器滚到底确认，或由金蝶侧给出成功保存请求样例。
+- `fa_change_dept/getList` 仍返回 `DubboServiceLookup / Duplicate key org.number`；`fa_change_item/getList`、`/query`、`/list` 均 404 / 2530，无法用列表接口拿到模板值。
+
+### 标准新增接口探测结果
+
+- `POST /kapi/v2/fa/fa_change_dept/add` 可到达业务校验：
+  - 不带 `fieldentry` 时返回 `参数 [fieldentry] 必填。`；
+  - 补 `fieldentry`（`realcard1_number`、`field`、`beforevalue`、`aftervalue`、`bizdate1`、`reason`）及 `main_changebillentry` 后返回 `DubboServiceLookup / java.lang.NullPointerException`；
+  - 仅带 `fieldentry` 不带 `main_changebillentry` 仍为同一 NPE，说明 NPE 发生在 `fieldentry` 或更早的业务校验，而不是主分录缺失。
+- `POST /kapi/v2/fa/fa_change_dept/save` 返回 404 / 2530。
+- 该路径尚未成功，暂不切换实现。
+
+### 已核实的资产与组织值
+
+- 行政组织（部门）列表：
+  - `Org-00003` 是 **广东茹翼航空科技有限公司（公司）**，不是部门；
+  - 运营管理中心 = `Org-00002`；
+  - 实施部 = `Org-00004`。
+- 当前基础目录把内部部门「测试部门」映射到 `Org-00003`；该值实际是公司组织码，**不能当作使用部门码使用，需后续纠正映射**。
+- 资产卡：
+  - `000003`：`bizstatus=CLEARAPPLYING`，正在清理申请，不能用于本次变更；
+  - `000004`/`000005`/`000006`：已审核 C、`bizstatus=READY`，使用部门运营管理中心（`Org-00002`），入账日期 2026-08-01；
+  - `000007`：已审核 C、READY、在库，但入账日期 2026-12-21（未用于变更保存）；
+  - `000001`：已被手工变更使用（使用人小汪），不建议作为首次自动测试样本。
+- 存放地点“办公室”在 `fa_storeplace` 列表中的编码为 `1`（2026-12-28 实测）。
+
+### 代码状态
+
+- 已新增尚未接线的 `RealAssetChangeDocuments` 与 `RealAssetChangeDocumentsTest`：覆盖稳定单号（`FC` 前缀）、使用部门变更请求构造、数组包装、查询结果解析、先查后写、回查为 A 才确认成功、已有单据不重写。
+- 本地新增测试类通过；该适配类**没有接入发布/自动调度**，线上转移仍保持原“待金蝶接口”状态，避免在契约未确认时误标已核对。
