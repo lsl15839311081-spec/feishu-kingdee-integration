@@ -154,7 +154,11 @@ public class EnterpriseApiClient {
                 .header("Authorization","Bearer "+token);
         var response=client.send(b.method(method,body==null?HttpRequest.BodyPublishers.noBody():
                 HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofString());
-        if(response.statusCode()!=200) throw new IllegalStateException("飞书接口请求失败");
+        if(response.statusCode()!=200) {
+            String detail=response.body()==null?"":response.body();
+            if(detail.length()>300) detail=detail.substring(0,300);
+            throw new IllegalStateException("飞书接口请求失败 HTTP "+response.statusCode()+" "+detail);
+        }
         JsonNode result=json.readTree(response.body());
         if(result.path("code").asInt(-1)!=0) throw new IllegalStateException("飞书业务接口失败: "+result.path("code").asText());
         return result.path("data");
