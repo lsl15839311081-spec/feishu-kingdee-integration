@@ -215,7 +215,7 @@ mvn test
 - 两个接口已授权给第三方应用 `fk_integration_test`（飞书金蝶联调测试）。
 - `ap_assetchange_query` 已用不存在单号实测 HTTP 200、`status=true`、`totalCount=0`。
 - `ap_assetchange_save` 的请求参数已配置：单头 `billno`、`billstatus`、`changedate`、`remark`、`changeitem`（含 `number` 子项）、`org_number`、`appliantid_number`；分录 `main_changebillentry` 下含 `m_aft_headusedept_number`、`m_bef_headusedept_number`、`m_realcardview_number`、`m_isadjustdepre`、`m_assetnumber`。候选键设置为单头 `billno` 与分录 `m_realcardview_number`。请求模板的 `data` 为数组。
-- 19:27 之前多次零代码探测没有保存成功；**标准 add 后来已经成功生成两张 A 暂存单，见本节末尾的突破记录**。D03 尚未接入 `RealBusinessDispatch`。
+- 19:27 之前多次零代码探测没有保存成功；**标准 add 后来已经成功生成一张 A 暂存单（使用人变更），见本节末尾的突破记录**。D03 尚未接入 `RealBusinessDispatch`。
 
 ### 零代码保存接口当前阻塞
 
