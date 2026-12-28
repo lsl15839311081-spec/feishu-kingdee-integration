@@ -195,7 +195,8 @@ final class RealPaymentKingdee {
             default -> throw new IllegalArgumentException("Unsupported payee type");
         };
         String amount = line.amount().toPlainString();
-        entry.put("seq", seq).put("e_rectunittype", type)
+        // 往来单位类型必须与收款单位类型一致并随分录提交：缺失时金蝶保存接口直接返回 400。
+        entry.put("seq", seq).put("e_asstacttype", type).put("e_rectunittype", type)
                 .put("e_appseleamount", amount).put("e_approvedamt", amount)
                 .put("e_remark", line.remark())
                 .put("e_paymenttype_number", requiredValue(config, "paymentTypeNumber"));
