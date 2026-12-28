@@ -1,4 +1,5 @@
 {
+  "_connectionNote": "baseUrl、credentialsDirectory、clientId、username、accountId 已在 Web/Spring 路径废弃。独立 CLI 仍需配置这五项。",
   "baseUrl": "https://ryhk.test.kdgalaxy.com",
   "credentialsDirectory": "",
   "clientId": "",

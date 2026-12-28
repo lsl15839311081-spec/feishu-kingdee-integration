@@ -400,47 +400,97 @@
 
 已通过的支付审批可在交付页选择「核验字段」或「检查并推送」。核验使用 GET，推送使用 POST。推送按飞书实例编号 `trdbillno` 查单，新建暂存单后按同一编号回查确认。重复推送沿用已验证的 `Update` 路径并复用原单号。金额不一致时返回 `AMOUNT_MISMATCH`。推送结果和单号写入 `finance_push_status`。
 
-部署时在凭证目录配置 `payment-kingdee.json`，参考 `examples/payment-kingdee.example.json`。交付页从 `defaultOrgCode` 取组织。已有配置只包含一个组织时可沿用该组织。收款方类型取 `defaultPayeeType`，缺省为 `bos_user`，收款方编码和银行资料留空。飞书实例编号完整写入来源字段，超长时只缩短生成的金蝶单号，保存前仍会检查单号冲突。
+部署时在凭证目录放置 `payment-kingdee.json`，参考 `examples/payment-kingdee.example.json`。交付页从 `defaultOrgCode` 取组织；已有配置只包含一个组织时可沿用该组织。收款方类型取 `defaultPayeeType`，缺省为 `bos_user`，收款方编码和银行资料留空。飞书实例编号完整写入来源字段，超长时只缩短生成的金蝶单号，保存前仍会检查单号冲突。
+
+**连接凭证（2026-12-25 起）**：Web/Spring 路径已复用全局 `EnterpriseApiClient` 连接（与报销同一套全局凭证、同一测试主体 `ryhk.test`），支付 json 不再读取 `baseUrl`、`credentialsDirectory`、`clientId`、`username`、`accountId` 五项连接凭证；这五项仅独立 CLI 运行时需要。测试机支付 json 只填业务字段：组织、单据类型、币种、单号前缀、事由、收款方绑定、默认收款方类型。当前已核对的业务取值（凭证目录下 `payment-kingdee.json`，不含真实凭证）：
+
+```json
+{
+  "billNumberPrefix": "FKSQ-API-",
+  "applyCause": "飞书联调测试",
+  "defaultOrgCode": "ryhk.test",
+  "defaultPayeeType": "bos_user",
+  "organizations": {
+    "ryhk.test": {
+      "id": "100000", "masterid": "100000", "number": "ryhk.test",
+      "name": "广东茹翼航空科技有限责任公司", "simplename": "茹翼航空"
+    }
+  },
+  "billType": {
+    "id": "668016814621498368", "masterid": "668016814621498368",
+    "number": "ap_payapply_oth_BT_S", "name": "其他付款申请", "simplename": ""
+  },
+  "currency": {
+    "id": "1", "masterid": "1", "number": "CNY", "name": "人民币", "simplename": "",
+    "sign": "￥", "isshowsign": true, "priceprecision": 2, "amtprecision": 2
+  },
+  "payeeBindings": {
+    "bos_user": { "codeField": "" },
+    "bd_supplier": { "codeField": "" }
+  }
+}
+```
 
 后续待确认的范围包括收款方与银行资料落点、付款事由／日期／费用项目映射、源单关联、提交和审核、支付发票查重及多明细候选键。当前交付页仅保存单明细暂存单。
 
 #### 支付链路字段对照与静态缺口（2026-12-24，本机静态核对）
 
-说明：以下按「飞书支付模板控件 → 归一化字段 → 金蝶付款申请报文」逐行核对，仅读代码与配置，未连真实系统。状态分三类：✅ 取值已进报文；🟡 归一化有值但报文未使用（金蝶对应字段待确认，暂不判为漏填）；🔴 字段名或口径未确认。
+说明：以下按「飞书支付模板控件 → 归一化字段 → 金蝶付款申请报文」逐行核对，仅读代码与配置，未连真实系统。状态：✅ 取值已进报文；🟡 归一化有值但报文未使用（金蝶对应字段待确认，暂不判为漏填）；🔴 字段名或口径未确认；⚙️ 配置注入或固定默认值，非飞书取值。
 
 **表头字段**
 
-| 飞书控件 | 归一化字段 | 金蝶报文落点 | 状态 |
-| --- | --- | --- | --- |
-| 银行账户 `widget16510493228640001`（account） | `bankAccountRef`（pointer `/widgetAccountNumber` 账号） | 收款方编码字段（`payeeBindings.codeField`，当前未配）；报文暂无账号/户名/开户行 | 🔴 校验已通；写报文字段名待确认；户名/开户行/支行/类型未映射 |
-| 付款控制 `widget17920542851380001`（radioV2） | `paymentControl` | 报文未见对应字段 | 🟡 归一化有值，金蝶落点待确认 |
-| 付款日期 `widget16510493109960001`（date） | `paymentDate` | `applydate` 取服务当天日期，未用飞书付款日期 | 🟡 日期口径待确认（提单日 vs 付款日期） |
-| 配置 `currency=CNY` | `currency` | `paycurrency`/`settlecurrency` 配置注入 | 🟡 已配置，未走实时查询 |
-| 明细金额合计 | `amount` | `applyamount`/`appseleamount`/`approvalamount`/`aprseleamount` | ✅ 已通（`deriveAmountFromLines`） |
+| 飞书控件（控件 ID / 类型） | 归一化字段 | 金蝶报文落点 | 编码 / 默认值 | 状态 |
+| --- | --- | --- | --- | --- |
+| 明细金额合计（`deriveAmountFromLines`） | `amount` | `applyamount`/`appseleamount`/`approvalamount`/`aprseleamount` | 明细行金额合计 | ✅ 已通 |
+| 银行账户 `widget16510493228640001`（account） | `bankAccountRef`（pointer `/widgetAccountNumber` 账号） | 收款方往来单位成套引用 `e_asstact_id`/`e_asstact_masterid`/`e_asstact_number`/`e_asstact_name`；户名/开户行/账号落点待定 | 收款方编码当前传空 | 🟡 字段名已核到；飞书收款方编码来源与银行资料是否进报文待确认 |
+| 付款控制 `widget17920542851380001`（radioV2） | `paymentControl` | 报文未见对应字段 | — | 🟡 归一化有值，金蝶落点待确认 |
+| 付款日期 `widget16510493109960001`（date） | `paymentDate` | `applydate` 取服务当天日期，未用飞书付款日期 | 服务当天 | 🟡 日期口径待确认（提单日 vs 付款日期） |
+| 币种（配置 `currency=CNY`） | `currency` | `paycurrency`/`settlecurrency` 配置注入 | `CNY` / id `1` / ￥ / 精度 2 | 🟡 已配置，未走实时查询 |
+| 申请人 / 组织（人员映射 1/1 通过） | `applicantId` | `applyorg`/`settleorg`/`payorg` 组织成套引用 | `ryhk.test` / `100000` / 广东茹翼航空 | ✅ 组织已注入 |
+| 关联审批 `widget17920540716250001`（connect，非必填） | `relatedApprovalRefs` | 报文未见 | — | 🟡 未使用 |
+| 备注 `widget17942747398020001`（input，非必填） | `remark` | 分录 `e_remark` 固定为空 | 空串 | 🟡 未取飞书备注 |
+| 是否需相关人员审批 `widget17921294228160001`（radioV2） | 未归一化（支付 `fields` 未配） | 报文无 | — | 🔴 未映射 |
+| 附件 `widget16510493307470001`（attachmentV2，非必填） | `attachmentRefs` | 报文无 | — | 🟡 未使用 |
 
-**明细字段**
+**明细字段（`lineFields`）**
 
-| 飞书控件 | 归一化行字段 | 金蝶分录落点 | 状态 |
-| --- | --- | --- | --- |
-| 费用项目 `widget17924595150330001`（radioV2） | `expenseItem` | 分录费用项目字段未见 | 🟡 归一化有值，金蝶字段待确认 |
-| 付款事由 `widget16510492382000001`（textarea） | `paymentReason` | `applycause` 当前取配置 `applyCause`，未取飞书事由 | 🟡 事由落点待确认（表头 `applycause` / 分录 `e_remark`） |
-| 付款金额 `widget16510492513760001`（amount） | `amount` | `e_applyamount`/`e_appseleamount`/`e_approvedamt`/`e_approvedseleamt` | ✅ 已通 |
+| 飞书控件（控件 ID / 类型） | 归一化行字段 | 金蝶分录落点 | 编码 / 默认值 | 状态 |
+| --- | --- | --- | --- | --- |
+| 费用项目 `widget17924595150330001`（radioV2） | `expenseItem` | 分录费用项目字段未见 | — | 🟡 归一化有值，金蝶字段待确认 |
+| 付款事由 `widget16510492382000001`（textarea） | `paymentReason` | `applycause` 当前取配置 `applyCause`，未取飞书事由 | 配置「飞书联调测试」 | 🟡 事由落点待确认（表头 `applycause` / 分录 `e_remark`） |
+| 付款金额 `widget16510492513760001`（amount） | `amount` | `e_applyamount`/`e_appseleamount`/`e_approvedamt`/`e_approvedseleamt` | 明细金额 | ✅ 已通 |
 
-**配置/固定值（非飞书取值）**
+**配置 / 固定值（非飞书取值）**
 
-- 组织 `applyorg`/`settleorg`/`payorg`、单据类型 `billtype`、币种由 `payment-kingdee` 配置注入；
-- 收款方类型 `e_rectunittype`：`bos_user`（个人）/ `bd_supplier`（单位）；分录 `e_asstacttype` 固定 `bd_supplier`；
-- 账期 `e_duedate`、结算率 `e_settlerate`、付款渠道 `e_paymentchannel`、冻结状态 `e_freezestate` 等为固定默认值。
+- 组织 `applyorg`/`settleorg`/`payorg`、单据类型 `billtype`、币种由 `payment-kingdee.json` 配置注入；
+- 单据类型 `billtype`：`ap_payapply_oth_BT_S` / id `668016814621498368` / 其他付款申请；
+- 收款方类型 `e_rectunittype`：`bos_user`（个人，默认）/ `bd_supplier`（单位），取自配置 `defaultPayeeType`；
+- 往来单位类型 `e_asstacttype`：当前固定 `bd_supplier`，⚠️ 待确认是否应随收款单位类型变化；
+- 账期 `e_duedate`/`e_settleratedate` 取当天；结算率 `e_settlerate=1`；付款渠道 `e_paymentchannel=notbei`；冻结状态 `e_freezestate=unfreeze`；`e_payamount`/`e_pretaxamt`/`e_paidamt=0`；
+- 单号 `billno`：前缀 `FKSQ-API-` + 飞书实例号；单据状态 `billstatus=A`（暂存）；来源号 `trdbillno` = 飞书实例号；
+- 收款方编码 `payeeCode` 当前传空；编码字段待 `e_asstact.number`（成套 `e_asstact_id/masterid/number/name`）。
+
+**金蝶界面必填字段核对（2026-12-25 付款申请单截图，测试账套 `ryhk.test`）**
+
+表头红星必填：申请组织、单据编号、单据类型、申请日期、单据状态、结算组织、付款组织；申请人、请款事由不带红星、可空。
+
+明细（分录）红星必填：付款用途、往来单位类型、往来单位、收款单位类型、收款单位、申请金额、核准金额；对方银行账号、核心单据号等不带红星。
+
+- 付款用途字典（弹窗可选）：`201` 采购付款、`202` 预付款；对应飞书 `expenseItem`，分录落点待确认。
+- 收款单位类型下拉：供应商、人员、公司、客户、其他往来单位；代码当前只覆盖 `bos_user`（人员）/ `bd_supplier`（供应商）两类。
+- 单据类型下拉：销售退款申请、采购付款申请、其他退款申请、其他付款申请；当前配置为「其他付款申请」，历史手工单为「采购付款申请」，演示落哪个类型待确认。
 
 **静态核对出的缺口（待外部确认后再动代码）**
 
-1. 收款方编码写入字段名未确认，人员/供应商两套 `codeField` 均为空。
+1. **收款方（往来单位）编码字段已核对（2026-12-24，付款申请单 `ap_payapply_save` 实体属性）**：往来单位基础资料对象前缀 `e_asstact`，成套子属性为 `e_asstact.id`（往来单位.id，Long）、`e_asstact.number`（往来单位编码，String）、`e_asstact.name`（往来单位名称）、`e_asstact.masterid`（主数据编码，Long）；报文按成套引用写 `e_asstact_id`/`e_asstact_masterid`/`e_asstact_number`/`e_asstact_name`。往来单位类型 `e_asstacttype` 区分供应商/人员。注意 `e_assacct` 是「对方银行账号」文本，不是收款方编码。**待确认**：人员（`bos_user`）与供应商（`bd_supplier`）是否都挂在 `e_asstact` 同一对象下、仅靠 `e_asstacttype` 区分；飞书侧收款方编码来源（表单控件或按户名/账号反查）尚未确定。
 2. 收款方类型（人员/供应商）来源控件未映射：建单路径从明细取 `payeeType`，但支付 `lineFields` 无对应控件，需确认由哪个飞书控件判定。
 3. 账户户名/开户行/支行/类型是否随报文传入待定。
 4. 付款事由、付款日期、费用项目归一化有值但报文未使用，落点待金蝶字段清单确认。
 5. 组织/供应商/人员/币种基础资料查询接口是否发布未验证，当前配置注入。
 6. 是否关联合同、采购源单或应付单据；保存后是暂存还是继续提交/审核，待甲方确认。
 7. 多明细候选键 `e_corebillno` 重复风险待双明细样单补测。
+8. **供应商管控策略卡点（金蝶管理员后台权限项，2026-12-25 确认）**：付款申请单点「往来单位」报红条「当前基础资料没有配置控制策略，请联系管理员在【基础服务云】→【企业建模】→【管控策略】→【管控策略设置】中增加供应商的管控策略和创建组织」。进到该页选到 基础服务云 → 供应商（`bd_supplier`）后，「新增创建组织」按钮灰置，点左上角「新增」提示「只有管理员有操作权限，请联系管理员」。当前操作员账号无权限，代码与飞书表单均无法绕过；需金蝶管理员账号在创建组织表新增当前主体「广东茹翼航空 / 100000」并保存。另需确认供应商基础资料列表中是否已有启用的供应商档案——策略放开后下拉也得有已建档数据才能选。
+9. **收款单位类型覆盖不全**：金蝶下拉有公司、客户、其他往来单位等类型，代码当前仅人员/供应商两类，待确认测试场景是否只用到这两类。
 
 以上缺口在字段名和口径确认前不改代码；确认后由 Codex 按提示词改映射。
 
@@ -449,7 +499,7 @@
 1. **改模板的权限与安排。** 由甲方指定有权编辑该支付模板的飞书审批管理员，在约定窗口先发布并验证测试模板。改完通知财务提单负责人和 B 模块联调负责人，同步模板版本、控件 ID、选项值和生效时间。若当前账号无权限，由甲方管理员操作或通过正式授权处理。
 2. **存量与提单流程。** 确认新必填项对存量未完结、重提、历史回补及其他入口发起的支付申请有何影响。飞书后台改动对修改后提交的审批生效，旧实例可能缺少新字段。存量缺字段时暂停同步，按甲方确认的补录或重提流程处理。上线前验证桌面端、移动端和现有自动发起入口。 [飞书审批常见问题](https://www.feishu.cn/hc/zh-CN/articles/360045410394-%E5%AE%A1%E6%89%B9%E5%B8%B8%E8%A7%81%E9%97%AE%E9%A2%98)
 3. **金蝶选项动态读取。** 验证当前飞书租户能否用外部选项按类型读取金蝶现有资料，并在审批详情稳定带回名称和编码。若不支持动态读取或编码回带，保留必填文本编码字段，由提单人根据甲方提供的资料填写，在建单前按编码核验金蝶资料是否存在且有效。 [飞书审批外部选项相关说明](https://www.feishu.cn/hc/zh-CN/articles/360049067392-%E9%A3%9E%E4%B9%A6%E5%AE%A1%E6%89%B9%E5%8A%9F%E8%83%BD%E6%9B%B4%E6%96%B0%E6%97%A5%E5%BF%97)
-4. **收款方口径与编码字段名（支付）。** 确认付款申请收款方走人员还是供应商；收款方编码写入分录哪个字段（候选 `e_assacct`、`e_assacctname` 等，以金蝶实体属性为准）。当前保存报文未传收款方编码仍可暂存，单据业务上不完整，字段名确认前不补写。
+4. **收款方口径与编码字段（支付）。** 编码字段已核到往来单位 `e_asstact.number`（成套 `e_asstact.id/number/name/masterid`）。待确认：收款方走人员还是供应商；人员与供应商是否共用 `e_asstact` 对象、仅靠 `e_asstacttype` 区分；飞书侧收款方编码从哪个控件取。当前保存报文未传收款方编码仍可暂存，单据业务上不完整。
 5. **银行账户资料是否进报文（支付）。** 确认户名、开户行、支行、账号是由收款方基础资料带出，还是需要随付款申请单报文传入；据此决定是否把账户对象其余子字段映射到单据。
 6. **基础资料查询接口（支付）。** 确认金蝶侧组织、供应商、人员、币种的查询接口是否已发布；当前组织与币种由配置注入，未走实时查询校验。
 7. **多明细候选键复测（支付）。** 分录 `e_corebillno` 在无核心单据时为空，多条明细可能候选键重复；需用「一条有值、一条为空」的双明细样单补测幂等与唯一性。
