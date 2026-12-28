@@ -313,7 +313,7 @@ async function commonLoad() {
   if (!m.ok || !a.ok || !s.ok) throw Error("查询失败");
   const materials = await m.json(); commonApprovals = await a.json(); moduleStatuses = await s.json(); renderModuleStatus();
   el("material-records").replaceChildren();
-  for(const x of materials){const row=document.createElement("tr");td(row,x.organization_code);td(row,x.material_code);td(row,x.material_name);td(row,x.unit_code);td(row,x.active?"有效":"停用");el("material-records").append(row);}
+  for(const x of materials){const row=document.createElement("tr");td(row,x.organization_code);td(row,x.material_code);td(row,x.material_name);td(row,x.specification??"—");td(row,x.unit_code);td(row,x.available_quantity??"—");td(row,({OK:"正常",NO_RECORD:"未查到",ERROR:"查询失败",DISABLED:"停用"})[x.query_state]||"未同步");td(row,x.queried_at??"—");td(row,x.active?"有效":"停用");el("material-records").append(row);}
   renderCommonApprovals();
   if (activeModule === "ASSET") loadDAssetApprovals();
   el("material-result").textContent = "已读取 " + materials.length + " 条真实物料";

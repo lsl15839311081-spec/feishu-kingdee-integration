@@ -2,6 +2,7 @@ package cn.team.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -14,9 +15,14 @@ class RealMasterData {
     private final EnterpriseApiClient api;
     private final JdbcTemplate db;
     private final TransactionTemplate tx;
+    private final MaterialInventorySync inventory;
+    private final String inventoryWarehouse;
 
-    RealMasterData(EnterpriseApiClient api,JdbcTemplate db,TransactionTemplate tx) {
-        this.api=api;this.db=db;this.tx=tx;
+    RealMasterData(EnterpriseApiClient api,JdbcTemplate db,TransactionTemplate tx,
+            MaterialInventorySync inventory,
+            @Value("${integration.real-test.material-inventory-warehouse:CK-001}") String inventoryWarehouse) {
+        this.api=api;this.db=db;this.tx=tx;this.inventory=inventory;
+        this.inventoryWarehouse=inventoryWarehouse==null||inventoryWarehouse.isBlank()?"CK-001":inventoryWarehouse.trim();
     }
 
     @Scheduled(initialDelay=30000,fixedDelayString="${integration.real-test.material-interval-ms:600000}")
@@ -64,6 +70,9 @@ class RealMasterData {
                         row.path("baseunit_number").asText(),"1".equals(row.path("enable").asText())&&"C".equals(row.path("status").asText()));
                 }
             });
+            Map<String,Object> stock=inventory.refresh(rows.values());
+            db.update("INSERT INTO sync_log(task_id,attempt_no,operation,outcome,error_message) VALUES(?,?,?,?,?)",
+                task,attempt,"KINGDEE_MATERIAL_INVENTORY","VERIFIED",stock.toString());
             finish(task,attempt,"VERIFIED",null);
             List<Map<String,Object>> materials=materials();
             int changed;
@@ -73,11 +82,17 @@ class RealMasterData {
                     task,attempt,"FEISHU_MATERIAL_BITABLE","SUCCESS");
             } catch(Exception ex){
                 db.update("INSERT INTO sync_log(task_id,attempt_no,operation,outcome,error_message) VALUES(?,?,?,?,?)",
-                    task,attempt,"FEISHU_MATERIAL_BITABLE","FAILED",ex.getClass().getSimpleName());
+                    task,attempt,"FEISHU_MATERIAL_BITABLE","FAILED",message(ex));
                 changed=-2;
             }
-            return Map.of("count",rows.size(),"materials",materials,"bitableChanged",changed);
-        } catch(Exception ex) {finish(task,attempt,"FAILED",ex.getClass().getSimpleName());throw ex;}
+            return Map.of("count",rows.size(),"materials",materials,"bitableChanged",changed,"inventory",stock);
+        } catch(Exception ex) {finish(task,attempt,"FAILED",message(ex));throw ex;}
+    }
+
+    private static String message(Exception ex) {
+        String message=ex.getMessage();
+        if(message==null||message.isBlank()) message=ex.getClass().getSimpleName();
+        return message.length()<=500?message:message.substring(0,500);
     }
 
     private void finish(long task,int attempt,String state,String error) {
@@ -87,6 +102,13 @@ class RealMasterData {
     }
 
     List<Map<String,Object>> materials() {
-        return db.queryForList("SELECT * FROM integration_material_catalog ORDER BY organization_code,material_code");
+        return db.queryForList("""
+            SELECT c.organization_code,c.material_code,c.material_name,c.unit_code,c.active,
+                   i.specification,i.warehouse_code,i.available_quantity,i.query_state,i.query_error,i.queried_at
+            FROM integration_material_catalog c
+            LEFT JOIN integration_material_inventory i ON i.organization_code=c.organization_code
+              AND i.material_code=c.material_code AND i.unit_code=c.unit_code AND i.warehouse_code=?
+            ORDER BY c.organization_code,c.material_code
+            """,inventoryWarehouse);
     }
 }
