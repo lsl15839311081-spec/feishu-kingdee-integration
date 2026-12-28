@@ -67,16 +67,32 @@ class RealFinancePreviewTest {
     }
 
     @Test
-    void mapsBothCapturedFinanceApprovalForms() throws Exception {
+    void mapsCapturedGeneralAndChecksRequiredDateOnLegacyMeetingForm() throws Exception {
         var rules = json.readTree(java.nio.file.Path.of("examples/finance-preview.example.json").toFile());
         for (String tag : java.util.List.of("expense-general", "expense-meeting")) {
             var approval = json.readTree(java.nio.file.Path.of(
                     "examples/real-approval-samples/" + tag + "-real-sample.json").toFile()).path("details");
-            var actual = new RealFinancePreview(null, new FinanceService(null), json,
-                    approval.path("instance_code").asText()).preview(approval, rules);
+            var mapper = new RealFinancePreview(null, new FinanceService(null), json,
+                    approval.path("instance_code").asText());
+            if (tag.equals("expense-meeting")) {
+                // The archived meeting form predates the required expense date. Only enrich the in-memory test.
+                var failure = assertThrows(IllegalArgumentException.class, () -> mapper.preview(approval, rules));
+                assertEquals("Missing configured Feishu control value", failure.getMessage());
+                var detailId = rules.path(approval.path("approval_code").asText()).path("detailControlId").asText();
+                for (var control : approval.path("form")) {
+                    if (detailId.equals(control.path("id").asText())) {
+                        ((ArrayNode) control.at("/value/0")).addObject()
+                                .put("name", "费用发生日期").put("type", "date").put("value", "2026-12-21");
+                    }
+                }
+            }
+            var actual = mapper.preview(approval, rules);
             assertEquals(0, new java.math.BigDecimal(actual.fields().get("amount").toString())
                     .compareTo(java.math.BigDecimal.ONE));
             assertEquals(1, actual.lines().size());
+            if (tag.equals("expense-meeting")) {
+                assertEquals("2026-12-21", actual.lines().getFirst().get("expenseDate"));
+            }
         }
     }
     @Test
