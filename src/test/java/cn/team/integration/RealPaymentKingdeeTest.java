@@ -59,8 +59,8 @@ class RealPaymentKingdeeTest {
             return saved.get() == null ? empty : found;
         });
         var document = document(List.of(
-                Map.of("payeeType", "my61iz3z-eu8xdi5dvso-0", "payeeCode", "ID-000010", "amount", new BigDecimal("1.00")),
-                Map.of("payeeType", "my61iz3z-5vmzb588lc5-0", "payeeCode", "Sup-000001", "amount", new BigDecimal("2.00"))));
+                Map.of("payeeType", "人员", "payeeCode", "ID-000010", "amount", new BigDecimal("1.00")),
+                Map.of("payeeType", "供应商", "payeeCode", "Sup-000001", "amount", new BigDecimal("2.00"))));
         var rule = paymentRule();
         payment.saveDraft(document, rule);
 

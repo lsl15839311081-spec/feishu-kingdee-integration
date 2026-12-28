@@ -172,8 +172,8 @@
     "type": "PAYMENT",
     "deriveAmountFromLines": true,
     "payeeTypes": {
-      "my61iz3z-eu8xdi5dvso-0": "bos_user",
-      "my61iz3z-5vmzb588lc5-0": "bd_supplier"
+      "人员": "bos_user",
+      "供应商": "bd_supplier"
     },
     "fieldValuePointers": {
       "bankAccountRef": "/widgetAccountNumber"

@@ -107,7 +107,7 @@ class RealPaymentPushTest {
         ((ObjectNode) first.get(4)).put("value", "ID-000010");
         var second = first.deepCopy();
         ((ObjectNode) second.get(2)).put("value", 2);
-        ((ObjectNode) second.get(3)).put("value", "my61iz3z-5vmzb588lc5-0");
+        ((ObjectNode) second.get(3)).put("value", "供应商");
         ((ObjectNode) second.get(4)).put("value", "Sup-000001");
         rows.add(second);
         when(kingdee.post(eq(QUERY_SOURCE), any())).thenReturn(empty(), found(INSTANCE, NUMBER, "3"));
