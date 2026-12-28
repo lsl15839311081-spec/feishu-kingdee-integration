@@ -155,6 +155,11 @@ public class FinanceService {
                 copyText(input, detail, "MEETING_TRAINING".equals(expenseType) ? "expenseCategory" : "expenseItem");
                 if (expenseType == null) {
                     copyText(input, detail, "paymentReason");
+                    for (String field : List.of("payeeType", "payeeCode")) {
+                        if (input.containsKey(field)) {
+                            detail.put(field, input.get(field));
+                        }
+                    }
                 } else {
                     copyOptionalText(input, detail, "expenseItemCode", "expenseDate");
                     copyOptionalAmounts(input, detail, "amountExcludingTax", "taxAmount", "taxRate");

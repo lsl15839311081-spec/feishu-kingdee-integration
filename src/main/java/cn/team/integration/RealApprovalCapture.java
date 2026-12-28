@@ -228,7 +228,7 @@ class RealApprovalCapture {
             return new PushResult(PushState.INVALID_FIELDS);
         }
         try {
-            var saved = paymentKingdee.pushDraft(document);
+            var saved = paymentKingdee.pushDraft(document, rule);
             var state = "Add".equals(saved.type()) ? PushState.PUSHED_CREATED : PushState.PUSHED_ALREADY;
             return new PushResult(state, saved.number(), null);
         } catch (RealPaymentKingdee.AmountMismatch mismatch) {

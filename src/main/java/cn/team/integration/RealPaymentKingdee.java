@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -19,7 +20,7 @@ import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** The verified, single-line Kingdee payment draft contract. */
+/** The Kingdee payment draft contract. */
 final class RealPaymentKingdee {
     static final String TEST_APPROVAL_CODE = "FE4B99C5-D682-4197-B689-3B3089E81F91";
     static final String SAVE = "ap_payapply_save";
@@ -34,10 +35,21 @@ final class RealPaymentKingdee {
         JsonNode post(String operation, ObjectNode request) throws Exception;
     }
 
-    record Payment(String source, BigDecimal amount, String payeeType, String payeeCode, String orgCode,
-                   String billNumber) {
+    record Line(String payeeType, String payeeCode, BigDecimal amount, String remark) {}
+
+    record Payment(String source, List<Line> lines, String orgCode, String billNumber) {
+        Payment(String source, BigDecimal amount, String payeeType, String payeeCode, String orgCode,
+                String billNumber) {
+            // Keep the original blank entry candidate key for the standalone payment CLI.
+            this(source, List.of(new Line(payeeType, payeeCode, amount, "")), orgCode, billNumber);
+        }
+
         Payment(String source, BigDecimal amount, String payeeType, String payeeCode, String orgCode) {
             this(source, amount, payeeType, payeeCode, orgCode, null);
+        }
+
+        BigDecimal amount() {
+            return lines.stream().map(Line::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
         }
     }
     record Result(String number, String type, String id, boolean billStatus, Readback readback) {}
@@ -78,37 +90,44 @@ final class RealPaymentKingdee {
         if (match.isMissingNode()) {
             return Map.of("state", "NO_DOCUMENT");
         }
-        if (!sameAmount(match, amount(payment))) {
+        if (!sameAmount(match, payment.lines().stream().map(RealPaymentKingdee::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add))) {
             return Map.of("state", "AMOUNT_MISMATCH");
         }
         return Map.of("state", "MATCHED", "documentNo", requiredValue(match, "billno"));
     }
 
     void saveDraft(Models.DocumentRequest document, JsonNode rule) throws Exception {
-        if (document.businessType() != Models.Business.PAYMENT
-                || document.lines().size() != 1
-                || !rule.path("kingdeeDraft").isObject()) {
-            throw new IllegalArgumentException("A configured, single-line test payment is required");
-        }
-        var line = document.lines().getFirst();
-        var payment = new Payment(document.instanceId(), amount(document),
-                mappedText(line, "payeeType"), optionalMappedText(line, "payeeCode"),
-                mappedText(document.fields(), "applyingOrgCode"));
-        run(payment, approvalApi.config(CONFIG_FILE), ignored -> {});
+        pushDraft(document, rule);
     }
 
-    Result pushDraft(Models.DocumentRequest document) throws Exception {
-        if (document.businessType() != Models.Business.PAYMENT || document.lines().size() != 1) {
-            throw new IllegalArgumentException("A single-line payment is required");
+    Result pushDraft(Models.DocumentRequest document, JsonNode rule) throws Exception {
+        if (document.businessType() != Models.Business.PAYMENT || document.lines().isEmpty()) {
+            throw new IllegalArgumentException("A payment with at least one detail row is required");
+        }
+        var lines = new ArrayList<Line>(document.lines().size());
+        for (var line : document.lines()) {
+            String submittedType = optionalMappedText(line, "payeeType");
+            String payeeType = rule.path("payeeTypes").path(submittedType).asText("");
+            if (!"bos_user".equals(payeeType) && !"bd_supplier".equals(payeeType)) {
+                throw new IllegalArgumentException("Unsupported Feishu payee type: " + submittedType);
+            }
+            lines.add(new Line(payeeType, optionalMappedText(line, "payeeCode"), amount(line),
+                    document.instanceId() + "-" + (lines.size() + 1)));
         }
         var config = approvalApi.config(CONFIG_FILE);
+        String orgCode = optionalMappedText(document.fields(), "applyingOrgCode");
+        if (orgCode.isBlank()) {
+            orgCode = defaultOrgCode(config);
+        }
+        return run(new Payment(document.instanceId(), lines, orgCode, null), config, ignored -> {});
+    }
+
+    private static String defaultOrgCode(JsonNode config) {
         var organizations = config.path("organizations");
         // A pre-existing configuration with one organization already has an unambiguous default.
-        String orgCode = !config.has("defaultOrgCode") && organizations.isObject() && organizations.size() == 1
+        return !config.has("defaultOrgCode") && organizations.isObject() && organizations.size() == 1
                 ? organizations.fieldNames().next() : requiredValue(config, "defaultOrgCode");
-        var payment = new Payment(document.instanceId(), amount(document),
-                config.path("defaultPayeeType").asText("bos_user"), "", orgCode);
-        return run(payment, config, ignored -> {});
     }
 
     Result run(Payment payment, JsonNode config, Consumer<ObjectNode> printRequest) throws Exception {
@@ -126,7 +145,10 @@ final class RealPaymentKingdee {
         if (source == null || !source.matches("[A-Za-z0-9_-]+")) {
             throw new IllegalArgumentException("Invalid Feishu instance code");
         }
-        if (payment.amount() == null || payment.amount().signum() <= 0) {
+        if (payment.lines().isEmpty()) {
+            throw new IllegalArgumentException("A payment with at least one detail row is required");
+        }
+        if (payment.lines().stream().anyMatch(line -> line.amount() == null || line.amount().signum() <= 0)) {
             throw new IllegalArgumentException("Payment amount must be positive");
         }
         String number = payment.billNumber() == null
@@ -137,19 +159,6 @@ final class RealPaymentKingdee {
         if (payment.orgCode() == null || !payment.orgCode().equals(requiredValue(org, "number"))) {
             throw new IllegalArgumentException("Organization code does not match configured number");
         }
-        String type = switch (payment.payeeType()) {
-            case "个人", "bos_user" -> "bos_user";
-            case "单位", "bd_supplier" -> "bd_supplier";
-            default -> throw new IllegalArgumentException("Unsupported payee type");
-        };
-        // TODO 未验证：金蝶组织、供应商、人员、币种基础资料查询。当前从配置注入。
-        // TODO 未验证：收款方编码写入字段名。允许按已实测的暂存报文省略此字段。
-        String payeeField = config.path("payeeBindings").path(type).path("codeField").asText("");
-        boolean hasPayee = payment.payeeCode() != null && !payment.payeeCode().isBlank();
-        if (hasPayee && payeeField.isBlank()) {
-            throw new IllegalArgumentException("Payee code was provided but its write field is not configured for " + type);
-        }
-
         var data = json.createObjectNode();
         data.put("billno", number).put("billstatus", "A").put("trdbillno", source);
         for (String field : List.of("applyorg", "settleorg", "payorg")) {
@@ -171,22 +180,42 @@ final class RealPaymentKingdee {
                 .put("applyamount", amount).put("appseleamount", amount)
                 .put("approvalamount", amount).put("aprseleamount", amount)
                 .put("applycause", requiredValue(config, "applyCause"));
-        var entry = data.putArray("entry").addObject();
-        entry.put("e_rectunittype", type).put("e_asstacttype", "bd_supplier")
+        var entries = data.putArray("entry");
+        int seq = 1;
+        for (var line : payment.lines()) {
+            writeEntry(entries.addObject(), line, seq++, date, config);
+        }
+        return envelope(data);
+    }
+
+    private static void writeEntry(ObjectNode entry, Line line, int seq, String date, JsonNode config) {
+        String type = switch (line.payeeType()) {
+            case "个人", "bos_user" -> "bos_user";
+            case "单位", "bd_supplier" -> "bd_supplier";
+            default -> throw new IllegalArgumentException("Unsupported payee type");
+        };
+        String amount = line.amount().toPlainString();
+        entry.put("seq", seq).put("e_rectunittype", type).put("e_asstacttype", "bd_supplier")
                 .put("e_applyamount", amount).put("e_appseleamount", amount)
                 .put("e_approvedamt", amount).put("e_approvedseleamt", amount)
                 .put("e_duedate", date).put("e_payamount", "0").put("e_pretaxamt", "0").put("e_paidamt", "0")
-                .put("e_remark", "").put("e_corebillno", "").put("e_settlerate", "1")
+                .put("e_remark", line.remark()).put("e_corebillno", "").put("e_settlerate", "1")
                 .put("e_settleratedate", date).put("e_freezestate", "unfreeze").put("e_paymentchannel", "notbei");
-        if (hasPayee) {
+        if (!line.remark().isEmpty() || config.has("paymentTypeNumber")) {
+            entry.put("e_paymenttype_number", requiredValue(config, "paymentTypeNumber"));
+        }
+        if (line.payeeCode() != null && !line.payeeCode().isBlank()) {
+            String payeeField = config.path("payeeBindings").path(type).path("codeField").asText("");
+            if (payeeField.isBlank()) {
+                throw new IllegalArgumentException("Payee code was provided but its write field is not configured for " + type);
+            }
             if (!payeeField.matches("e_[a-z][a-z0-9_]*") || entry.has(payeeField)) {
                 throw new IllegalArgumentException("Invalid payee code field");
             }
-            entry.put(payeeField, payment.payeeCode());
+            entry.put(payeeField, line.payeeCode());
         } else {
-            LoggerFactory.getLogger(RealPaymentKingdee.class).warn("收款方未落库，单据业务上不完整，字段名待确认");
+            LoggerFactory.getLogger(RealPaymentKingdee.class).warn("付款明细第 {} 行缺少收款单位编码，暂存单据中的收款方将留空", seq);
         }
-        return envelope(data);
     }
 
     Result execute(Payment payment, ObjectNode request, Transport transport,
@@ -202,9 +231,15 @@ final class RealPaymentKingdee {
                 throw new IllegalStateException("Existing payment is not a draft. Manual review required.");
             }
             var existingEntries = previous.path("entry");
-            if (existingEntries.isArray() && (existingEntries.size() != 1
-                    || !existingEntries.path(0).path("e_corebillno").asText("").isBlank())) {
-                throw new IllegalStateException("Existing payment uses different entry candidate keys. Manual review required.");
+            if (existingEntries.isArray()) {
+                if (existingEntries.size() != payment.lines().size()) {
+                    throw new IllegalStateException("Existing payment uses different entry candidate keys. Manual review required.");
+                }
+                for (var entry : existingEntries) {
+                    if (!entry.path("e_corebillno").asText("").isBlank()) {
+                        throw new IllegalStateException("Existing payment uses different entry candidate keys. Manual review required.");
+                    }
+                }
             }
             String number = requiredValue(previous, "billno");
             validateNumber(number);
@@ -366,14 +401,6 @@ final class RealPaymentKingdee {
         return value.asText();
     }
 
-    private static String mappedText(Map<String, Object> fields, String field) {
-        String value = optionalMappedText(fields, field);
-        if (!value.isBlank()) {
-            return value;
-        }
-        throw new IllegalArgumentException("Missing Feishu payment field: " + field);
-    }
-
     private static String optionalMappedText(Map<String, Object> fields, String field) {
         Object value = fields.get(field);
         if (value == null) {
@@ -421,8 +448,8 @@ final class RealPaymentKingdee {
         }
     }
 
-    private static BigDecimal amount(Models.DocumentRequest payment) {
-        Object value = payment.fields().get("amount");
+    private static BigDecimal amount(Map<String, Object> line) {
+        Object value = line.get("amount");
         if (value == null) {
             throw new IllegalArgumentException("Missing Feishu payment amount");
         }

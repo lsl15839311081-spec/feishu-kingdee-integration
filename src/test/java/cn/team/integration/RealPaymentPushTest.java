@@ -2,6 +2,7 @@ package cn.team.integration;
 
 import cn.team.integration.business.finance.FinanceService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -58,14 +59,16 @@ class RealPaymentPushTest {
         when(api.readApproval(INSTANCE)).thenReturn(approval);
         when(api.config("finance-preview.json")).thenReturn(json.createObjectNode());
         var config = json.createObjectNode().put("defaultOrgCode", "org.test")
-                .put("billNumberPrefix", "FKSQ-").put("applyCause", "付款申请");
+                .put("billNumberPrefix", "FKSQ-").put("applyCause", "付款申请").put("paymentTypeNumber", "999");
         var ref = json.createObjectNode().put("id", "100").put("masterid", "100")
                 .put("number", "org.test").put("name", "Fixture").put("simplename", "Fixture");
         config.putObject("organizations").set("org.test", ref);
         config.set("billType", ref.deepCopy());
         config.set("currency", ref.deepCopy().put("sign", "¥").put("isshowsign", false)
                 .put("priceprecision", 2).put("amtprecision", 2));
-        config.putObject("payeeBindings").putObject("bos_user").put("codeField", "e_testpayee");
+        var bindings = config.putObject("payeeBindings");
+        bindings.putObject("bos_user").put("codeField", "e_rectunit_number");
+        bindings.putObject("bd_supplier").put("codeField", "e_rectunit_number");
         when(api.config("payment-kingdee.json")).thenReturn(config);
     }
 
@@ -93,8 +96,32 @@ class RealPaymentPushTest {
         assertEquals(INSTANCE, request.at("/data/trdbillno").asText());
         assertEquals("org.test", request.at("/data/applyorg_number").asText());
         assertEquals("bos_user", request.at("/data/entry/0/e_rectunittype").asText());
-        assertTrue(request.at("/data/entry/0/e_testpayee").isMissingNode());
+        assertTrue(request.at("/data/entry/0/e_rectunit_number").isMissingNode());
         assertFalse(request.toString().contains("MOCK-BANK-ACCOUNT-001"));
+    }
+
+    @Test
+    void pushesBothFeishuRowsInOneSave() throws Exception {
+        var rows = (ArrayNode) approval.at("/form/0/value");
+        var first = (ArrayNode) rows.get(0);
+        ((ObjectNode) first.get(4)).put("value", "ID-000010");
+        var second = first.deepCopy();
+        ((ObjectNode) second.get(2)).put("value", 2);
+        ((ObjectNode) second.get(3)).put("value", "my61iz3z-5vmzb588lc5-0");
+        ((ObjectNode) second.get(4)).put("value", "Sup-000001");
+        rows.add(second);
+        when(kingdee.post(eq(QUERY_SOURCE), any())).thenReturn(empty(), found(INSTANCE, NUMBER, "3"));
+        when(kingdee.post(eq(QUERY_NUMBER), any())).thenReturn(empty());
+        when(kingdee.post(eq(SAVE), any())).thenReturn(saved(NUMBER, "Add"));
+
+        assertEquals(Map.of("state", "PUSHED_CREATED", "documentNo", NUMBER), delivery.pushFinance(INSTANCE));
+        var payload = ArgumentCaptor.forClass(ObjectNode.class);
+        verify(kingdee).post(eq(SAVE), payload.capture());
+        var entries = payload.getValue().at("/data/entry");
+        assertEquals(2, entries.size());
+        assertEquals("ID-000010", entries.at("/0/e_rectunit_number").textValue());
+        assertEquals("bd_supplier", entries.at("/1/e_rectunittype").textValue());
+        assertEquals("Sup-000001", entries.at("/1/e_rectunit_number").textValue());
     }
 
     @Test

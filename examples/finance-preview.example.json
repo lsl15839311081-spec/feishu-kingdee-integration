@@ -171,6 +171,10 @@
   "FE4B99C5-D682-4197-B689-3B3089E81F91": {
     "type": "PAYMENT",
     "deriveAmountFromLines": true,
+    "payeeTypes": {
+      "my61iz3z-eu8xdi5dvso-0": "bos_user",
+      "my61iz3z-5vmzb588lc5-0": "bd_supplier"
+    },
     "fieldValuePointers": {
       "bankAccountRef": "/widgetAccountNumber"
     },
@@ -183,7 +187,9 @@
     "lineFields": {
       "expenseItem": "widget17924595150330001",
       "paymentReason": "widget16510492382000001",
-      "amount": "widget16510492513760001"
+      "amount": "widget16510492513760001",
+      "payeeType": "widget17983875715190001",
+      "payeeCode": "widget17983866471790001"
     }
   },
   "908D8523-32F6-46CC-B43F-186E7733FFE6": {
