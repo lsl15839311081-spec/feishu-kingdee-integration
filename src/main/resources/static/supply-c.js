@@ -33,21 +33,37 @@
     } catch (error) { byId("c-stock-result").textContent = error.message; }
     finally { button.disabled = false; }
   };
+  function inventoryApproval(row, instanceId, identities) {
+    const identity=identities[instanceId];
+    const number=cell(row,instanceId?"":"未关联");
+    if(instanceId) purchaseLink(number,identity?.serialNo || "未取得编号",()=>openApproval({
+      instance_id:instanceId,serial_no:identity?.serialNo,title:"出入库审批"
+    }));
+    cell(row,identity?.applicantName || (instanceId?"待核实":"—"));
+    cell(row,identity?.departmentName || (instanceId?"待核实":"—"));
+  }
   async function load() {
     try {
       const records = await request("/api/delivery/c/inventory"), target = byId("c-inventory-records");
+      const identities=await approvalIdentities();
       target.replaceChildren();
       for (const record of records) {
         const r = Object.fromEntries(Object.entries(record).map(([k,v]) => [k.toLowerCase(),v]));
         const row = document.createElement("tr");
-        const number=cell(row,r.instance_id?"读取中…":"—");
-        approvalIdentity(r.instance_id).then(identity=>{number.textContent=identity.serialNo||"未取得编号";});
-        appendApprovalIdentity(row,r.instance_id); cell(row,stageName[r.status] || r.status); cell(row,r.retry_count); cell(row,r.last_error);
+        inventoryApproval(row,r.instance_id,identities);
+        cell(row,stageName[r.status] || r.status); cell(row,creationTime(r.created_at)); cell(row,r.retry_count); cell(row,r.last_error);
         const actions = cell(row, "");
         const detail = document.createElement("button"); detail.type = "button"; detail.textContent = "查看详情";
         detail.onclick = () => {
-          try { byId("c-inventory-detail").textContent = JSON.stringify(JSON.parse(r.request_payload || "{}"),null,2); }
-          catch { byId("c-inventory-detail").textContent = "记录格式异常，请检查服务日志"; }
+          rowDialog(row,"出入库任务详情",1);
+          if (!r.request_payload) return;
+          const more=document.createElement("details"),summary=document.createElement("summary"),pre=document.createElement("pre");
+          summary.textContent="查看任务参数";
+          pre.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere";
+          try { pre.textContent=JSON.stringify(JSON.parse(r.request_payload),null,2); }
+          catch { pre.textContent="任务参数暂时无法解析"; }
+          more.append(summary,pre);
+          el("dialog-fields").append(more);
         };
         actions.append(detail);
         if (r.instance_id) {
@@ -65,13 +81,15 @@
         }
         target.append(row);
       }
-      if (!records.length) { const row=document.createElement("tr");cell(row,"暂无飞书触发的出入库任务").colSpan=7;target.append(row); }
+      if (!records.length) { const row=document.createElement("tr");cell(row,"暂无飞书触发的出入库任务").colSpan=8;target.append(row); }
+      finishList(target);
     } catch (error) { byId("c-inventory-result").textContent=error.message; }
   }
   async function loadCatalog() {
     const target = byId("c-inventory-catalog-records"), result = byId("c-inventory-catalog-result");
     try {
       const records = await request("/api/delivery/c/inventory/catalog");
+      const identities=await approvalIdentities();
       target.replaceChildren();
       for (const r of records) {
         const row = document.createElement("tr");
@@ -82,12 +100,10 @@
         cell(row, r.organization || "—");
         cell(row, r.warehouse || "—");
         cell(row, r.lineSummary || "列表未返回明细");
-        const number=cell(row,r.instanceId?"读取中…":"未关联");
-        if(r.instanceId) approvalIdentity(r.instanceId).then(identity=>{number.textContent=identity.serialNo||"未取得编号";});
-        appendApprovalIdentity(row,r.instanceId);
-        cell(row, r.syncedAt || "—");
-        row.onclick = () => { byId("c-inventory-catalog-detail").textContent = JSON.stringify(r, null, 2); };
+        inventoryApproval(row,r.instanceId,identities);
+        cell(row,creationTime(r.createdAt));
         target.append(row);
+        linkRow(row,0,"金蝶出入库单据");
       }
       if (!records.length) {
         const row = document.createElement("tr");
@@ -95,7 +111,7 @@
         empty.colSpan = 11;
         target.append(row);
       }
-      result.textContent = "金蝶出入库单据 " + records.length + " 张；包含手工新增与飞书触发单据";
+      finishList(target);result.textContent="";
     } catch (error) { result.textContent = error.message; }
   }
   byId("c-inventory-refresh").onclick = load;

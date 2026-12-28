@@ -55,7 +55,8 @@ class DModuleMarkupTest {
                 .contains("id=\"d-asset-cards-refresh\"", "<th>审批名称</th><th>申请类型</th><th>申请人</th><th>所属部门</th>");
         assertThat(js)
                 .doesNotContain("loadDAssetApprovals", "d-asset-approvals")
-                .contains("td(row, x.application_type || \"—\");", "appendApprovalIdentity(row,x.instance_id);", "colSpan = 8");
+                .contains("td(row, x.application_type || \"—\");", "appendApprovalIdentity(row,x.instance_id);", "colSpan = columns.length",
+                        "\"费用项目\", \"付款控制\"", "x.expense_items", "x.payment_control");
     }
 
     @Test

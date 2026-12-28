@@ -108,6 +108,7 @@ class PurchaseCatalog {
             result.put("date",rs.getString("business_date"));
             result.put("instanceId",rs.getString("instance_id"));
             result.put("serialNo",rs.getString("serial_no"));
+            result.put("createdAt",row.path("createtime").asText(""));
             result.put("syncedAt",rs.getTimestamp("synced_at").toString());
             result.put("lines",row.path("billentry"));
             result.put("amount",row.path("totalallamount"));

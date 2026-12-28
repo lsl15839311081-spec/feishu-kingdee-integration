@@ -141,7 +141,7 @@ class SupplyInventoryTasks {
         } catch (com.fasterxml.jackson.core.JsonProcessingException malformed) { throw new IllegalStateException("Invalid stored inventory task",malformed); }
     }
     List<Map<String,Object>> records() {
-        return db.queryForList("SELECT id,instance_id,status,retry_count,last_error,request_payload,updated_at FROM sync_task WHERE task_type='REAL_INVENTORY' ORDER BY updated_at DESC LIMIT 100");
+        return db.queryForList("SELECT id,instance_id,status,retry_count,last_error,request_payload,created_at,updated_at FROM sync_task WHERE task_type='REAL_INVENTORY' ORDER BY updated_at DESC LIMIT 100");
     }
 }
 

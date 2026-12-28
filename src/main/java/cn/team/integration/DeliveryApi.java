@@ -29,21 +29,24 @@ class DeliveryApi {
     record Purchase(String instanceId,String documentNo,String status,String organization,String documentId,
                     String mapping,String updatedAt,String serialNo) {}
     @GetMapping("/purchases")
-    List<Purchase> purchases() {
+    List<Purchase> purchases(@RequestParam(defaultValue = "false") boolean summary) {
+        // The searchable list needs all links, but never the original request payload.
+        // Preserve the bounded, full response for existing verification clients.
         return db.query("""
             SELECT t.instance_id,r.document_no,t.status,r.kingdee_organization_code,r.kingdee_document_id,
-                   t.request_payload,t.updated_at,JSON_UNQUOTE(JSON_EXTRACT(a.raw_payload,'$.serial_number')) serial_no FROM sync_task t
+                   %s,t.updated_at,JSON_UNQUOTE(JSON_EXTRACT(a.raw_payload,'$.serial_number')) serial_no FROM sync_task t
             JOIN document_relation r ON t.instance_id=r.instance_id
             LEFT JOIN approval_record a ON a.instance_id=t.instance_id
             WHERE t.task_type IN ('REAL_PURCHASE_TEST','REAL_PURCHASE_APPROVAL') AND r.kingdee_form_id='pm_purapplybill'
-            ORDER BY t.id DESC LIMIT 100
-            """,(rs,n)->new Purchase(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),
+            ORDER BY t.id DESC,r.id DESC %s
+            """.formatted(summary ? "NULL" : "t.request_payload", summary ? "" : "LIMIT 100"),
+                (rs,n)->new Purchase(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),
                 rs.getString(5),rs.getString(6),rs.getTimestamp(7).toString(),rs.getString(8)));
     }
 
     @GetMapping("/verify/{instanceId}")
     Map<String,Object> verify(@PathVariable String instanceId) {
-        Purchase purchase=purchases().stream().filter(p->p.instanceId().equals(instanceId)).findFirst()
+        Purchase purchase=purchases(false).stream().filter(p->p.instanceId().equals(instanceId)).findFirst()
                 .orElseThrow(()->new IllegalArgumentException("未找到已登记的真实联调记录"));
         try {
             JsonNode approval=api.feishuApproval(api.feishuToken(),instanceId);

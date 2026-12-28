@@ -76,7 +76,7 @@ public class FoundationMappings implements ApplicationRunner {
             """, String.class, type.name(), feishuId, organizationCode).stream().findFirst();
     }
 
-    public record ApprovalIdentity(String applicantName, String departmentName, String serialNo) {}
+    public record ApprovalIdentity(String applicantName, String departmentName, String serialNo, String startTime) {}
 
     /** Resolve the display identity of stored approvals against the active verified directory. */
     @Transactional(readOnly = true)
@@ -92,11 +92,13 @@ public class FoundationMappings implements ApplicationRunner {
         for (var record : db.queryForList("SELECT instance_id,applicant_id,raw_payload FROM approval_record")) {
             String applicant = Objects.toString(record.get("applicant_id"), "");
             String serial = "";
+            String startTime = "";
             String explicitDepartment = "";
             Person person = people.get(applicant);
             try {
                 var raw = json.readTree(Objects.toString(record.get("raw_payload"), "{}"));
                 serial = raw.path("serial_number").asText("");
+                startTime = raw.path("start_time").asText("");
                 explicitDepartment = raw.path("department_id").asText("");
                 if (person == null) person = people.get(raw.path("user_id").asText(""));
                 if (person == null) person = people.get(raw.path("open_id").asText(""));
@@ -110,7 +112,7 @@ public class FoundationMappings implements ApplicationRunner {
             }
             results.put(Objects.toString(record.get("instance_id")),
                     new ApprovalIdentity(person == null ? (applicant.isBlank() ? "待核实" : "待核实 (" + applicant + ")") : person.name(),
-                            department == null ? "待核实" : department.name(), serial));
+                            department == null ? "待核实" : department.name(), serial, startTime));
         }
         return results;
     }

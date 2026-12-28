@@ -358,26 +358,53 @@ class RealApprovalCapture {
         JsonNode form = data.path("form");
         if (form.isTextual()) form = json.readTree(form.asText());
         if (!form.isArray()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        String business = Objects.toString(rows.getFirst().get("business_type"), "");
+        boolean financeDetail = "EXPENSE".equals(business) || "PAYMENT".equals(business);
         return Map.of("name", data.path("approval_name").asText("业务审批"),
-                "status", data.path("status").asText(), "serialNo", data.path("serial_number").asText(""), "fields", displayFields(form));
+                "status", data.path("status").asText(), "serialNo", data.path("serial_number").asText(""),
+                "fields", displayFields(form, financeDetail));
     }
 
-    private List<Map<String, Object>> displayFields(JsonNode form) {
+    private static final String PROVIDED_IN_FEISHU = "已提供（明细请在飞书查看）";
+    // Text inputs in the three expense templates can be renamed. Match their IDs as well.
+    private static final Set<String> BANK_WIDGETS = Set.of(
+            "widget17980898130090001", "widget17980893376640001", "widget17980903014840001",
+            "widget17982210640510001", "widget17982211403580001", "widget17982211911990001",
+            "widget17983754320200001", "widget17983752121360001", "widget17983752138930001",
+            "widget16510493228640001");
+    private static final java.util.regex.Pattern BANK_FIELD = java.util.regex.Pattern.compile(
+            "银行(?:卡|账户|账号|名称)|(?:收款|付款)银行|开户(?:银行|支行|行|名)|账号|账户|卡号|户名|bank(?:account|card|name)|account(?:number|no|name)|iban");
+
+    private boolean bankField(JsonNode field) {
+        if (BANK_WIDGETS.contains(field.path("id").asText(""))) return true;
+        String type = field.path("type").asText("").toLowerCase(Locale.ROOT);
+        String label = field.path("name").asText("").replace('帐','账')
+                .replaceAll("[\\s\\p{Z}_-]+", "").toLowerCase(Locale.ROOT);
+        return "account".equals(type) || BANK_FIELD.matcher(type).find() || BANK_FIELD.matcher(label).find();
+    }
+
+    // Redact only the display projection. The source form stays intact for Kingdee.
+    private List<Map<String, Object>> displayFields(JsonNode form, boolean financeDetail) {
         var fields = new ArrayList<Map<String, Object>>();
         for (JsonNode field : form) {
             String name = field.path("name").asText();
             if (name.isBlank()) continue;
             String type = field.path("type").asText();
             JsonNode value = field.path("value");
-            if ("fieldList".equals(type) && value.isArray()) {
+            if (financeDetail && bankField(field)) {
+                boolean empty = value.isMissingNode() || value.isNull()
+                        || (value.isTextual() && value.asText().isBlank())
+                        || (value.isContainerNode() && value.isEmpty());
+                fields.add(Map.of("name", name, "value", empty ? "—" : PROVIDED_IN_FEISHU));
+            } else if ("fieldList".equals(type) && value.isArray()) {
                 var lines = new ArrayList<List<Map<String, Object>>>();
-                for (JsonNode line : value) if (line.isArray()) lines.add(displayFields(line));
+                for (JsonNode line : value) if (line.isArray()) lines.add(displayFields(line, financeDetail));
                 fields.add(Map.of("name", name, "rows", lines));
             } else if (Set.of("amount", "number", "formula", "date", "serialNumber", "radioV2",
                     "input", "textarea", "text").contains(type) && value.isValueNode() && !value.isNull()) {
                 fields.add(Map.of("name", name, "value", value.asText()));
             } else if (!value.isMissingNode() && !value.isNull()) {
-                fields.add(Map.of("name", name, "value", "已提供（明细请在飞书查看）"));
+                fields.add(Map.of("name", name, "value", PROVIDED_IN_FEISHU));
             }
         }
         return fields;
@@ -391,9 +418,42 @@ class RealApprovalCapture {
             var record=new LinkedHashMap<>(rows.get(i));
             Object raw=(Object)record.remove("raw_payload");
             record.put("application_type",applicationType(record.get("business_type"),raw));
+            if ("PAYMENT".equals(record.get("business_type"))) {
+                record.putAll(paymentSummary(raw));
+            }
             rows.set(i,record);
         }
         return rows;
+    }
+
+    Map<String,String> paymentSummary(Object payload) {
+        var items = new LinkedHashSet<String>();
+        String control = "";
+        try {
+            JsonNode form = json.readTree(String.valueOf(payload)).path("form");
+            if (form.isTextual()) form = json.readTree(form.asText());
+            for (JsonNode field : form) {
+                if (bankField(field)) continue;
+                if (isPaymentField(field, "widget17920542851380001", "付款控制")) {
+                    control = field.path("value").asText("").strip();
+                }
+                if (!"fieldList".equals(field.path("type").asText())) continue;
+                for (JsonNode row : field.path("value")) {
+                    for (JsonNode cell : row) {
+                        if (bankField(cell) || !isPaymentField(cell, "widget17924595150330001", "费用项目")) continue;
+                        String item = cell.path("value").asText("").strip();
+                        if (!item.isEmpty()) items.add(item);
+                    }
+                }
+            }
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ignored) {
+            // A malformed historical form must not prevent other approvals from loading.
+        }
+        return Map.of("expense_items", String.join("、", items), "payment_control", control);
+    }
+
+    private static boolean isPaymentField(JsonNode field, String id, String name) {
+        return id.equals(field.path("id").asText()) || name.equals(field.path("name").asText().strip());
     }
 
     private String applicationType(Object businessType,Object rawPayload) {
@@ -424,7 +484,7 @@ class RealApprovalCapture {
                 if (!row.isArray()) continue;
                 for (JsonNode cell : row) {
                     String name = cell.path("value").textValue();
-                    if (cell.path("name").asText().contains("费用项目") && name != null && !name.isBlank()) {
+                    if (!bankField(cell) && cell.path("name").asText().contains("费用项目") && name != null && !name.isBlank()) {
                         names.add(name);
                     }
                 }

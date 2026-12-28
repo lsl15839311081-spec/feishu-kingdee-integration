@@ -229,6 +229,7 @@ class SupplyInventoryCatalog {
             result.put("warehouse",rs.getString("warehouse_code"));
             result.put("instanceId",instanceId);
             result.put("source",instanceId==null||instanceId.isBlank()?"KINGDEE_MANUAL":"FEISHU");
+            result.put("createdAt",raw.path("createtime").asText(""));
             result.put("syncedAt",rs.getTimestamp("synced_at").toString());
             result.put("lines",lines);
             result.put("lineSummary",lineSummary(lines));

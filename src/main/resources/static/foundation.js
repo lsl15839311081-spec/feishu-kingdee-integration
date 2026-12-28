@@ -172,7 +172,7 @@
         testModule = module;
         const request = ++testRequest;
         const panel = node("foundation-test-panel");
-        panel.hidden = module !== "FOUNDATION" && !Object.hasOwn(businessLabels, module);
+        panel.hidden = module !== "FOUNDATION";
         if (panel.hidden) return;
         const status = node("foundation-test-status");
         const button = node("foundation-test-run");

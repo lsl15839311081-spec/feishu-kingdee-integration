@@ -15,6 +15,19 @@ class FoundationMappingsTest {
     @Autowired JdbcTemplate db;
 
     @Test
+    @org.springframework.transaction.annotation.Transactional
+    void approvalTimeComesFromTheSourceNotTheLastSync() throws Exception {
+        db.update("""
+                INSERT INTO approval_record(instance_id,business_type,applicant_id,approval_status,raw_payload)
+                VALUES ('with-time','EXPENSE','user','APPROVED','{"start_time":"1797766006664"}'),
+                       ('legacy','PAYMENT','user','APPROVED','{}')
+                """);
+        var identities = mappings.approvalIdentities();
+        assertEquals("1797766006664", identities.get("with-time").startTime());
+        assertEquals("", identities.get("legacy").startTime());
+    }
+
+    @Test
     void seedReplaceValidateAndKeepUnrelatedMappings() throws Exception {
         var previous = mappings.current();
                 assertEquals(3, previous.data().people().size());
