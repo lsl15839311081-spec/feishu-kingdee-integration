@@ -285,6 +285,11 @@
           "bankAccount": "payeraccount",
           "accountName": "payeraccountname",
           "amount": "oricreceiveamount"
+        },
+        "constants": {
+          "currency": {
+            "number": "CNY"
+          }
         }
       }
     }
