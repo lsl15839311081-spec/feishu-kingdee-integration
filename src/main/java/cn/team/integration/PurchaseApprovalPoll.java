@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 @Service
 @ConditionalOnProperty(name="integration.real-test.enabled", havingValue="true")
 class PurchaseApprovalPoll {
+    static final String BASELINE_CHANGED_ERROR="已建采购单的审批明细改变或缺少基线，需人工核对";
     private final EnterpriseApiClient api;
     private final JdbcTemplate db;
     private final ObjectMapper json;
@@ -294,7 +295,7 @@ class PurchaseApprovalPoll {
                 List<String> payloads=db.queryForList("SELECT request_payload FROM sync_task WHERE task_key=?",String.class,key);
                 JsonNode previous=payloads.isEmpty()||payloads.getFirst()==null?json.createObjectNode():json.readTree(payloads.getFirst());
                 JsonNode current=json.valueToTree(adapter.normalize(approval,null).fields());
-                if(!previous.path("原始审批字段").equals(current)) reason="已建采购单的审批明细改变或缺少基线，需人工核对";
+                if(!previous.path("原始审批字段").equals(current)) reason=BASELINE_CHANGED_ERROR;
             } catch(Exception invalid) { reason="已建采购单的审批字段无法复核，需人工核对"; }
         }
         if(reason==null) return true; // Never auto-clear an existing manual review decision.
@@ -309,6 +310,52 @@ class PurchaseApprovalPoll {
         int attempt=db.queryForObject("SELECT retry_count FROM sync_task WHERE id=?",Integer.class,task);
         finish(task,attempt,"REVIEW_REQUIRED",reason,null);
         return false;
+    }
+
+    /**
+     * One-off repair for the nested_mutable_group parsing regression: restore
+     * only rows that were flagged by that regression and whose current
+     * approval fields exactly equal the already saved baseline. A real change
+     * (or missing baseline) is never cleared by this operation.
+     */
+    synchronized Map<String,Object> recoverRegressionReview() throws Exception {
+        var candidates=db.queryForList("""
+            SELECT t.id,t.instance_id,t.retry_count,t.request_payload
+            FROM sync_task t
+            WHERE t.task_type='REAL_PURCHASE_APPROVAL' AND t.status='REVIEW_REQUIRED' AND t.last_error=?
+              AND EXISTS (SELECT 1 FROM document_relation d WHERE d.instance_id=t.instance_id
+                          AND d.kingdee_form_id='pm_purapplybill')
+            ORDER BY t.instance_id
+            """,BASELINE_CHANGED_ERROR);
+        int recovered=0,skipped=0,failed=0;
+        for(var row:candidates) {
+            String id=Objects.toString(row.get("instance_id"));
+            try {
+                JsonNode approval=api.readApproval(id);
+                String saved=Objects.toString(row.get("request_payload"),"");
+                if(saved.isBlank()) { skipped++; continue; }
+                JsonNode previous=json.readTree(saved);
+                JsonNode current=json.valueToTree(adapter.normalize(approval,null).fields());
+                if(!"APPROVED".equals(approval.path("status").asText())
+                        ||!previous.path("原始审批字段").equals(current)) { skipped++; continue; }
+                long task=((Number)row.get("id")).longValue();
+                int attempt=((Number)row.get("retry_count")).intValue();
+                int updated=db.update("""
+                    UPDATE sync_task SET status='VERIFIED',last_error=NULL,updated_at=CURRENT_TIMESTAMP
+                    WHERE id=? AND status='REVIEW_REQUIRED' AND last_error=?
+                    """,task,BASELINE_CHANGED_ERROR);
+                if(updated==0) { skipped++; continue; }
+                recovered++;
+                db.update("INSERT INTO sync_log(task_id,attempt_no,operation,outcome,error_message) VALUES(?,?,?,?,?)",
+                    task,attempt+1,"REVIEW_RECOVERY","VERIFIED","解析回归已恢复：当前审批字段与原基线一致");
+            } catch(Exception error) { failed++; }
+        }
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("candidates",candidates.size());
+        result.put("recovered",recovered);
+        result.put("skipped",skipped);
+        result.put("failed",failed);
+        return result;
     }
 
     private JsonNode find(Map<String,String> headers,String no) throws Exception {
