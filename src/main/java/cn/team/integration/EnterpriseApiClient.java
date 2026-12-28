@@ -18,6 +18,8 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name="integration.real-test.enabled", havingValue="true")
 public class EnterpriseApiClient {
     private static final DateTimeFormatter MATERIAL_TIME=DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    @Value("${integration.material-lookup-bitable.app-token:}") private String materialLookupAppToken;
+    @Value("${integration.material-lookup-bitable.table-id:}") private String materialLookupTableId;
     private final ObjectMapper json;
     private final Path credentials;
     private final String appId, clientId, username, accountId, kingdee;
@@ -143,7 +145,12 @@ public class EnterpriseApiClient {
     }
 
     JsonNode feishuApproval(String token,String instanceId) throws Exception {
-        return feishuCall("GET","/approval/v4/instances/"+instanceId,null,token);
+        return feishuCall("GET","/approval/v4/instances/"+instanceId+"?nested_mutable_group=true",null,token);
+    }
+
+    JsonNode readApprovalDefinition(String definitionCode) throws Exception {
+        if(!definitionCode.matches("[A-Za-z0-9_-]+")) throw new IllegalArgumentException("Invalid approval definition");
+        return feishuCall("GET","/approval/v4/approvals/"+definitionCode+"?nested_mutable_group=true",null,feishuToken());
     }
 
     JsonNode feishuCall(String method,String path,Object body,String token) throws Exception {
@@ -210,6 +217,13 @@ public class EnterpriseApiClient {
 
     int publishMaterials(List<Map<String,Object>> materials) throws Exception {
         JsonNode target=config("material-bitable.json");
+        if(materialLookupAppToken!=null&&!materialLookupAppToken.isBlank()
+                &&materialLookupTableId!=null&&!materialLookupTableId.isBlank()) {
+            var lookup=json.createObjectNode();
+            lookup.put("app_token",materialLookupAppToken.trim());
+            lookup.put("table_id",materialLookupTableId.trim());
+            target=lookup;
+        }
         if(!target.hasNonNull("table_id")||!target.hasNonNull("app_token"))return -1;
         String token=feishuToken();
         String app=target.path("app_token").asText(), table=target.path("table_id").asText();

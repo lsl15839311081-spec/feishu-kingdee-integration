@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -54,5 +55,36 @@ class MaterialBitablePublishTest {
         assertEquals(0,new BigDecimal("118").compareTo(record.path("可用余量").decimalValue()));
         assertEquals("正常",record.path("库存状态").asText());
         assertEquals("2026-12-28 10:30:00",record.path("库存更新时间").asText());
+    }
+
+    @Test void configuredLookupTargetOverridesCredentialFileTarget() throws Exception {
+        EnterpriseApiClient api=mock(EnterpriseApiClient.class);
+        ReflectionTestUtils.setField(api,"json",json);
+        ReflectionTestUtils.setField(api,"materialLookupAppToken","lookup-app");
+        ReflectionTestUtils.setField(api,"materialLookupTableId","lookup-table");
+        when(api.feishuToken()).thenReturn("token");
+        when(api.feishuCall(anyString(),anyString(),any(),anyString())).thenAnswer(call->{
+            String method=call.getArgument(0),path=call.getArgument(1);
+            if("GET".equals(method)&&path.contains("/fields?")) return json.readTree("""
+                {"items":[{"field_name":"规格型号","type":1},{"field_name":"库存仓库","type":1},
+                 {"field_name":"可用余量","type":2},{"field_name":"库存状态","type":1},
+                 {"field_name":"库存更新时间","type":1}],"has_more":false}
+                """);
+            if("GET".equals(method)&&path.contains("/records?")) return json.readTree("{\"items\":[],\"has_more\":false}");
+            if("POST".equals(method)&&path.contains("/records")) return json.createObjectNode();
+            throw new AssertionError(method+" "+path);
+        });
+        when(api.publishMaterials(anyList())).thenCallRealMethod();
+        Map<String,Object> material=new LinkedHashMap<>();
+        material.put("organization_code","ryhk.test"); material.put("material_code","Item-00000001");
+        material.put("material_name","物料1"); material.put("unit_code","pcs"); material.put("active",true);
+        material.put("specification","MODEL-1"); material.put("warehouse_code","CK-001");
+        material.put("available_quantity",new BigDecimal("107")); material.put("query_state","OK");
+        material.put("queried_at",Timestamp.valueOf("2026-12-28 13:00:00"));
+
+        assertEquals(1,api.publishMaterials(List.of(material)));
+        verify(api).feishuCall(eq("GET"),contains("/apps/lookup-app/tables/lookup-table/fields?"),isNull(),eq("token"));
+        verify(api).feishuCall(eq("GET"),contains("/apps/lookup-app/tables/lookup-table/records?"),isNull(),eq("token"));
+        verify(api).feishuCall(eq("POST"),contains("/apps/lookup-app/tables/lookup-table/records"),any(),eq("token"));
     }
 }

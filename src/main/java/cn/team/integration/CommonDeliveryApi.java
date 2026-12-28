@@ -31,6 +31,12 @@ class CommonDeliveryApi {
     @PostMapping("/materials/refresh") Map<String,Object> syncMaterials() throws Exception{return master.syncMaterials();}
     @GetMapping("/approvals") List<Map<String,Object>> approvals(){return capture.records();}
     @GetMapping("/approvals/{instanceId}") Map<String,Object> detail(@PathVariable String instanceId) throws Exception{return capture.detail(instanceId);}
+    @GetMapping("/approvals/{instanceId}/raw") com.fasterxml.jackson.databind.JsonNode rawApproval(@PathVariable String instanceId) throws Exception{
+        return api.readApproval(instanceId);
+    }
+    @GetMapping("/approval-definition/{code}") com.fasterxml.jackson.databind.JsonNode approvalDefinition(@PathVariable String code) throws Exception{
+        return api.readApprovalDefinition(code);
+    }
     @GetMapping("/approvals/{instanceId}/foundation")
     Map<String,Object> approvalFoundation(@PathVariable String instanceId) throws Exception {
         var rows=db.queryForList("SELECT raw_payload FROM approval_record WHERE instance_id=?",String.class,instanceId);
