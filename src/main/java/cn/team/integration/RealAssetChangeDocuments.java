@@ -112,6 +112,83 @@ final class RealAssetChangeDocuments {
         return request;
     }
 
+    /**
+     * Builds the combined transfer actually produced by an approved 飞书“转移”
+     * form: both 使用部门 and 使用人 are written in the same standard-add call
+     * as two fieldentry rows. Live verification on 2026-12-28 produced
+     * ryhk.tes0BG026120000004, status A, with both rows read back.
+     */
+    static Map<String, Object> buildTransferChange(Approval approval, FoundationMappings.ApprovalCodes codes,
+                                                    LocalDate changeDate, LocalDate businessDate,
+                                                    String beforeDepartmentCode, String afterDepartmentCode,
+                                                    String beforePersonCode, String afterPersonCode) {
+        if (approval == null || approval.businessType() != Models.Business.ASSET)
+            throw new IllegalArgumentException("Expected an asset approval");
+        if (!AssetAction.CHANGE.equals(AssetAction.parse(string(approval.fields().get("actionType")))))
+            throw new IllegalArgumentException("Only asset transfer can create an asset change order");
+        if (codes == null || codes.organizationCode().isBlank() || codes.applicantCode().isBlank())
+            throw new IllegalArgumentException("Missing verified Kingdee organization or applicant mapping");
+        if (changeDate == null) throw new IllegalArgumentException("Missing asset change date");
+        if (businessDate == null) throw new IllegalArgumentException("Missing asset change business date");
+        beforeDepartmentCode = requiredCode(beforeDepartmentCode, "before using-department code");
+        afterDepartmentCode = requiredCode(afterDepartmentCode, "after using-department code");
+        if (beforeDepartmentCode.equals(afterDepartmentCode))
+            throw new IllegalArgumentException("Before and after using-department codes must differ");
+        afterPersonCode = requiredCode(afterPersonCode, "after using-person code");
+        beforePersonCode = string(beforePersonCode).strip();
+        if (beforePersonCode.isEmpty()) beforePersonCode = "0";
+        if (beforePersonCode.equals(afterPersonCode))
+            throw new IllegalArgumentException("Before and after using-person codes must differ");
+
+        String reason = string(approval.fields().get("changeReason")).strip();
+        if (reason.isBlank()) reason = string(approval.fields().get("necessity")).strip();
+        if (reason.isBlank()) reason = "飞书固定资产转移审批";
+
+        List<Map<String, Object>> fieldEntries = new ArrayList<>();
+        Object assets = approval.fields().get("assets");
+        if (!(assets instanceof List<?> rawLines) || rawLines.isEmpty())
+            throw new IllegalArgumentException("Asset details are required");
+        for (Object rawLine : rawLines) {
+            if (!(rawLine instanceof Map<?, ?> line))
+                throw new IllegalArgumentException("Invalid asset detail row");
+            String assetCode = requiredCode(string(line.get("assetCode")), "资产编码");
+            Map<String, Object> department = new LinkedHashMap<>();
+            department.put("assetnumber", assetCode);
+            department.put("field", "fa_card_real.headusedept");
+            department.put("beforevalue", beforeDepartmentCode);
+            department.put("aftervalue", afterDepartmentCode);
+            department.put("reason", reason);
+            department.put("isadjustdepre1", true);
+            department.put("bizdate1", businessDate + " 00:00:00");
+            department.put("policyfield_number", DEFAULT_POLICYFIELD_NUMBER);
+            fieldEntries.add(department);
+
+            Map<String, Object> person = new LinkedHashMap<>();
+            person.put("assetnumber", assetCode);
+            person.put("field", FIELD_USE_PERSON);
+            person.put("beforevalue", beforePersonCode);
+            person.put("aftervalue", afterPersonCode);
+            person.put("reason", reason);
+            person.put("isadjustdepre1", true);
+            person.put("bizdate1", businessDate + " 00:00:00");
+            person.put("policyfield_number", DEFAULT_POLICYFIELD_NUMBER);
+            fieldEntries.add(person);
+        }
+
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("billno", billNumberForSource(approval.instanceId()));
+        request.put("billstatus", "A");
+        request.put("changedate", changeDate.toString());
+        request.put("remark", reason);
+        request.put("org_number", codes.organizationCode());
+        request.put("appliantid_number", codes.applicantCode());
+        request.put("changeitem", List.of(
+                Map.of("number", "headusedept", "name", "使用部门"),
+                Map.of("number", CHANGE_ITEM_USE_PERSON, "name", "使用人")));
+        request.put("fieldentry", fieldEntries);
+        return request;
+    }
+
     private static String requiredCode(String value, String field) {
         String text = string(value).strip();
         if (text.isEmpty()) throw new IllegalArgumentException(field + " is required");

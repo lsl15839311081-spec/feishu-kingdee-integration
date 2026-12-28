@@ -78,6 +78,56 @@ class RealAssetChangeDocumentsTest {
     }
 
     @Test
+    void buildsCombinedTransferWithDepartmentAndPersonFieldEntries() {
+        var request = RealAssetChangeDocuments.buildTransferChange(
+                transfer(), new FoundationMappings.ApprovalCodes(ORG, APPLICANT, "Org-00003"),
+                LocalDate.of(2026, 9, 30), LocalDate.of(2026, 9, 1),
+                "Org-00002", "Org-00004", "0", APPLICANT);
+        assertThat(request)
+                .containsEntry("billstatus", "A")
+                .containsEntry("changedate", "2026-09-30")
+                .containsEntry("org_number", ORG)
+                .containsEntry("appliantid_number", APPLICANT);
+        List<?> changeItems = (List<?>) request.get("changeitem");
+        assertThat(changeItems).hasSize(2);
+        assertThat(changeItems.get(0)).isEqualTo(Map.of("number", "headusedept", "name", "使用部门"));
+        assertThat(changeItems.get(1)).isEqualTo(Map.of("number", "headuseperson", "name", "使用人"));
+        @SuppressWarnings("unchecked")
+        var entries = (List<Map<String,Object>>) request.get("fieldentry");
+        assertThat(entries).hasSize(2);
+        assertThat(entries.get(0))
+                .containsEntry("assetnumber", ASSET)
+                .containsEntry("field", "fa_card_real.headusedept")
+                .containsEntry("beforevalue", "Org-00002")
+                .containsEntry("aftervalue", "Org-00004")
+                .containsEntry("isadjustdepre1", true)
+                .containsEntry("bizdate1", "2026-09-01 00:00:00")
+                .containsEntry("policyfield_number", "001");
+        assertThat(entries.get(1))
+                .containsEntry("assetnumber", ASSET)
+                .containsEntry("field", "fa_card_real.headuseperson")
+                .containsEntry("beforevalue", "0")
+                .containsEntry("aftervalue", APPLICANT)
+                .containsEntry("isadjustdepre1", true)
+                .containsEntry("bizdate1", "2026-09-01 00:00:00")
+                .containsEntry("policyfield_number", "001");
+    }
+
+    @Test
+    void refusesCombinedTransferWithUnchangedDepartmentOrMissingPerson() {
+        assertThatThrownBy(() -> RealAssetChangeDocuments.buildTransferChange(
+                transfer(), new FoundationMappings.ApprovalCodes(ORG, APPLICANT, "Org-00003"),
+                LocalDate.of(2026, 9, 30), LocalDate.of(2026, 9, 1),
+                "Org-00002", "Org-00002", "0", APPLICANT))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> RealAssetChangeDocuments.buildTransferChange(
+                transfer(), new FoundationMappings.ApprovalCodes(ORG, APPLICANT, "Org-00003"),
+                LocalDate.of(2026, 9, 30), LocalDate.of(2026, 9, 1),
+                "Org-00002", "Org-00004", "0", ""))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void oneFieldEntryPerAssetAndBlankBeforeBecomesZero() {
         var approval = transfer();
         var fields = new LinkedHashMap<>(approval.fields());
