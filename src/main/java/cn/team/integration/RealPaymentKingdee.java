@@ -183,27 +183,22 @@ final class RealPaymentKingdee {
         var entries = data.putArray("entry");
         int seq = 1;
         for (var line : payment.lines()) {
-            writeEntry(entries.addObject(), line, seq++, date, config);
+            writeEntry(entries.addObject(), line, seq++, config);
         }
         return envelope(data);
     }
 
-    private static void writeEntry(ObjectNode entry, Line line, int seq, String date, JsonNode config) {
+    private static void writeEntry(ObjectNode entry, Line line, int seq, JsonNode config) {
         String type = switch (line.payeeType()) {
             case "个人", "bos_user" -> "bos_user";
             case "单位", "bd_supplier" -> "bd_supplier";
             default -> throw new IllegalArgumentException("Unsupported payee type");
         };
         String amount = line.amount().toPlainString();
-        entry.put("seq", seq).put("e_rectunittype", type).put("e_asstacttype", "bd_supplier")
-                .put("e_applyamount", amount).put("e_appseleamount", amount)
-                .put("e_approvedamt", amount).put("e_approvedseleamt", amount)
-                .put("e_duedate", date).put("e_payamount", "0").put("e_pretaxamt", "0").put("e_paidamt", "0")
-                .put("e_remark", line.remark()).put("e_corebillno", "").put("e_settlerate", "1")
-                .put("e_settleratedate", date).put("e_freezestate", "unfreeze").put("e_paymentchannel", "notbei");
-        if (!line.remark().isEmpty() || config.has("paymentTypeNumber")) {
-            entry.put("e_paymenttype_number", requiredValue(config, "paymentTypeNumber"));
-        }
+        entry.put("seq", seq).put("e_rectunittype", type)
+                .put("e_appseleamount", amount).put("e_approvedamt", amount)
+                .put("e_remark", line.remark())
+                .put("e_paymenttype_number", requiredValue(config, "paymentTypeNumber"));
         if (line.payeeCode() != null && !line.payeeCode().isBlank()) {
             String payeeField = config.path("payeeBindings").path(type).path("codeField").asText("");
             if (payeeField.isBlank()) {
