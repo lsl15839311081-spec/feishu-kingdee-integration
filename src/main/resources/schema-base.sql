@@ -169,6 +169,20 @@ CREATE TABLE IF NOT EXISTS integration_material_catalog (
     PRIMARY KEY (organization_code, material_code)
 );
 
+CREATE TABLE IF NOT EXISTS integration_material_inventory (
+    organization_code VARCHAR(128) NOT NULL,
+    warehouse_code VARCHAR(128) NOT NULL,
+    material_code VARCHAR(128) NOT NULL,
+    material_name VARCHAR(255),
+    specification VARCHAR(255),
+    unit_code VARCHAR(128) NOT NULL,
+    available_quantity DECIMAL(24,6),
+    query_state VARCHAR(24) NOT NULL,
+    query_error VARCHAR(500),
+    queried_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (organization_code, warehouse_code, material_code, unit_code)
+);
+
 CREATE TABLE IF NOT EXISTS foundation_directory (
     id INT PRIMARY KEY,
     revision BIGINT NOT NULL,
