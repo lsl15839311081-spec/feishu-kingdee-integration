@@ -21,6 +21,8 @@ class PurchaseCatalogApi {
     List<Map<String,Object>> approvals() { return poll.approvals(); }
     @PostMapping("/approvals/refresh")
     Map<String,Object> refreshApprovals() { return poll.refresh(); }
+    @PostMapping("/approvals/recover-regression-review")
+    Map<String,Object> recoverRegressionReview() throws Exception { return poll.recoverRegressionReview(); }
 
     @GetMapping
     List<Map<String,Object>> records() { return catalog.records(); }
