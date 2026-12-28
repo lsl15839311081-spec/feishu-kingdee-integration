@@ -202,12 +202,7 @@ public class EnterpriseApiClient {
     }
 
     JsonNode feishuApproval(String token,String instanceId) throws Exception {
-        return feishuCall("GET","/approval/v4/instances/"+instanceId+"?nested_mutable_group=true",null,token);
-    }
-
-    JsonNode readApprovalDefinition(String definitionCode) throws Exception {
-        if(!definitionCode.matches("[A-Za-z0-9_-]+")) throw new IllegalArgumentException("Invalid approval definition");
-        return feishuCall("GET","/approval/v4/approvals/"+definitionCode+"?nested_mutable_group=true",null,feishuToken());
+        return feishuCall("GET","/approval/v4/instances/"+instanceId,null,token);
     }
 
     JsonNode feishuCall(String method,String path,Object body,String token) throws Exception {
