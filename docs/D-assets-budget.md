@@ -232,6 +232,7 @@ mvn test
   - 不带 `fieldentry` 时返回 `参数 [fieldentry] 必填。`；
   - 补 `fieldentry`（`realcard1_number`、`field`、`beforevalue`、`aftervalue`、`bizdate1`、`reason`）及 `main_changebillentry` 后返回 `DubboServiceLookup / java.lang.NullPointerException`；
   - 仅带 `fieldentry` 不带 `main_changebillentry` 仍为同一 NPE，说明 NPE 发生在 `fieldentry` 或更早的业务校验，而不是主分录缺失。
+- 进一步试验均未脱离 NPE：`fieldentry.field` 用 `headusedept` 或“使用部门”、前后值用名称或编码；`main_changebillentry` 补 `m_realcard_id/number/masterid` 及嵌套 `m_realcard`；把变更项目换成已手工成功的“使用人”`headuseperson`（000004 原使用人为空，目标为小汪 `ID-000010`）。NPE 下不再继续盲试写请求，等界面可用后对照成功单据或向金蝶侧确认。
 - `POST /kapi/v2/fa/fa_change_dept/save` 返回 404 / 2530。
 - 该路径尚未成功，暂不切换实现。
 
