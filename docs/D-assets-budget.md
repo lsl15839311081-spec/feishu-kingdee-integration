@@ -204,3 +204,86 @@ mvn test
 - 真实资产卡片 `getList` 请求按金蝶列表接口约定同时传 `pageNo=1`、`pageSize=100`，避免只传组织过滤条件时返回 502。平台合并后曾丢失三个 D 面板的 `data-view` 属性，现已恢复，并由 `DModuleMarkupTest` 做回归保护。
 
 平台当前仍不伪造尚未获得的金蝶写入结果：资产申请单、资产变更单、清理申请单的真实建单仍需对应接口开放；真实预算方案与余额数据尚未接入，因此预算页面保持明显的 Mock 标识。
+
+## D03 资产变更接口联调进展（2026-12-28）
+
+### 已配置并授权的接口
+
+- 在测试账套新建并保存了零代码操作 API：
+  - `ap_assetchange_save`（资产变更单保存，对象 `fa_change_dept`）；
+  - `ap_assetchange_query`（资产变更单查询，按 `billno` 等于请求参数查询）。
+- 两个接口已授权给第三方应用 `fk_integration_test`（飞书金蝶联调测试）。
+- `ap_assetchange_query` 已用不存在单号实测 HTTP 200、`status=true`、`totalCount=0`。
+- `ap_assetchange_save` 的请求参数已配置：单头 `billno`、`billstatus`、`changedate`、`remark`、`changeitem`（含 `number` 子项）、`org_number`、`appliantid_number`；分录 `main_changebillentry` 下含 `m_aft_headusedept_number`、`m_bef_headusedept_number`、`m_realcardview_number`、`m_isadjustdepre`、`m_assetnumber`。候选键设置为单头 `billno` 与分录 `m_realcardview_number`。请求模板的 `data` 为数组。
+- 19:27 之前多次零代码探测没有保存成功；**标准 add 后来已经成功生成一张 A 暂存单（使用人变更），见本节末尾的突破记录**。D03 尚未接入 `RealBusinessDispatch`。
+
+### 零代码保存接口当前阻塞
+
+- 多次最小请求（单号 `AC-PROBE-20261228-01`）均返回 HTTP 200 / `status=false`：
+  `引入文件的“变更详情”分录字段为空，请检查。`
+  查询 API 回查同单号 `totalCount=0`，确认未创建草稿。
+- 已排除：`data` 数组/对象包装（按“参数示例”确认应为数组）；分录不是数组（金蝶明确提示“类型为分录，应传入数组类型数据”）；记账日期（已用测试账套允许的 2026-09-30）；卡片状态（改用 READY 的旧卡 `ryhk.tes0DZSB_000004`）；前后部门相同（已用真实不同的 `Org-00002` → `Org-00004`）；`changeitem.number=headusedept`（金蝶公开资料和“可变更项目”均确认编码为 `headusedept`）。
+- 剩余原因已确认：2026-12-28 在 `ap_assetchange_save` → 请求参数 → 添加属性 → 左侧“变更详情 [分录]”下，把右侧字段表从第 1 行滚到最后第 42 行，**整表没有 `m_realcard`（“资产编码（隐藏）”）**。该字段在实体定义中标为必填，但零代码字段选择器不展示、不可配；这解释了保存时的“变更详情分录字段为空”。需要换实现路径（标准 add 定制参数/自定义 API/脚本），或向金蝶确认如何在零代码操作 API 中给隐藏必填字段赋值。
+- `fa_change_dept/getList` 仍返回 `DubboServiceLookup / Duplicate key org.number`；`fa_change_item/getList`、`/query`、`/list` 均 404 / 2530，无法用列表接口拿到模板值。
+
+### 标准新增接口探测结果
+
+- `POST /kapi/v2/fa/fa_change_dept/add` 可到达业务校验：
+  - 不带 `fieldentry` 时返回 `参数 [fieldentry] 必填。`；
+  - 补 `fieldentry`（`realcard1_number`、`field`、`beforevalue`、`aftervalue`、`bizdate1`、`reason`）及 `main_changebillentry` 后返回 `DubboServiceLookup / java.lang.NullPointerException`；
+  - 仅带 `fieldentry` 不带 `main_changebillentry` 仍为同一 NPE，说明 NPE 发生在 `fieldentry` 或更早的业务校验，而不是主分录缺失。
+- 进一步试验均未脱离 NPE：`fieldentry.field` 用 `headusedept` 或“使用部门”、前后值用名称或编码；`main_changebillentry` 补 `m_realcard_id/number/masterid` 及嵌套 `m_realcard`；把变更项目换成已手工成功的“使用人”`headuseperson`（000004 原使用人为空，目标为小汪 `ID-000010`）。NPE 下不再继续盲试写请求，等界面可用后对照成功单据或向金蝶侧确认。
+- `POST /kapi/v2/fa/fa_change_dept/save` 返回 404 / 2530。
+- 该路径随后已成功，见本节末尾的突破记录。
+
+### 19:27 突破：标准 add 成功生成 A 暂存单并可回查
+
+- **更正成功手工单号**：从金蝶列表按“过去三个月 + 已审核”及导出模板核实，正确单号是 `ryhk.tes0BG026120000001`（此前记录少了一个 0）。用正确单号调 `ap_assetchange_query` 返回 `totalCount=1`、`id=2640102772174752768`、`billstatus=C`。标准 `/kapi/v2/fa/fa_change_dept/query` 用该 id 可读完整单。
+- 成功单的 `fieldentry` 真实样例（解释此前多次 NPE）：`field="fa_card_real.headuseperson"`（必须带 `fa_card_real.` 对象前缀）、`beforevalue="0"`、`aftervalue=人员内码`（做 add 时应传人员编号或姓名，例如 `ID-000010`）、`bizdate1="2026-09-01 00:00:00"`、`isadjustdepre1=true`、`assetnumber=资产编码`、`policyfield.number=001`。
+- 通过金蝶“更多 → 导出数据（按引入模板）”导出并保存了成功手工单 Excel（下载目录 `导出数据_资产变更单导入模版_1228192202.xlsx`）。模板列含 `field`、`assetnumber`、`policyfield.number`、`aftervalue`、`reason`、`isadjustdepre1`、`m_isadjustdepre`，没有 `m_realcard` 列，印证零代码字段选择器缺的隐藏字段不在此路径上。
+- **首个真实成功 add**：`POST /kapi/v2/fa/fa_change_dept/add`，用标准 `data` 数组 envelope；成功返回 `successCount=1`、`failCount=0`、`billStatus=true`、`id=2644569264752743424`、`number=ryhk.tes0BG026120000002`。请求中传入的 `billno=AC-PROBE-20261228-03` 只是请求键，系统生成的 `number` 才是用于 query 的单号。
+- 首个成功请求是卡 `ryhk.tes0DZSB_000004` 的“使用人”变更：`changeitem=[{number:"headuseperson",name:"使用人"}]`，`fieldentry=[{assetnumber:"...000004",field:"fa_card_real.headuseperson",beforevalue:"0",aftervalue:"ID-000010",reason:"D03接口联调验证单，仅测试",isadjustdepre1:true,bizdate1:"2026-09-01 00:00:00",policyfield_number:"001"}]`，单头 `billstatus:"A"`、`changedate:"2026-09-30"`、`org_number:"ryhk.test"`、`appliantid_number:"ID-000010"`。**没有传 `main_changebillentry`**。曾把 aftervalue 填人员内码，服务端明确说找不到“人员”基础资料；改成编号 `ID-000010` 后成功。
+- 回查：标准 `/query` 按 id 查到 `billstatus=A`、`auditdate=null`；`ap_assetchange_query` 按系统单号 `ryhk.tes0BG026120000002` 返回 `totalCount=1`、`rows=[{id:2644569264752743424,billno:"ryhk.tes0BG026120000002",billstatus:"A"}]`。**暂无审批，未提交审核。**
+- 部门转移尝试：对 `000005` 卡发 `fa_card_real.headusedept`、before `Org-00002`、after `Org-00004`，标准 add 返回业务错误 `资产卡片“ryhk.tes0DZSB_000005”的使用部门不在当前资产组织的可用范围内`，未建单。说明部门字段格式已被接受，但 Org-00004 可能不在该资产组织可选范围，需界面确认可用部门/资产组织范围；不盲目换值。
+- 后续确认：行政组织（部门）列表共 3 条，`Org-00002` 运营管理中心、`Org-00004` 实施部均为公司 `Org-00003` 的下级部门；把 before/after 改成界面名称“运营管理中心/实施部”后仍是同一范围校验错误。金蝶社区排查说明：资产卡片使用部门默认取货主组织的【业务单元分配部门】范围；开固定资产系统参数【部门共享】后可选择全集团行政组织，关闭时需在业务单元分配部门中分配，或仅取资产组织自身及下级部门。参考：https://vip.kingdee.com/questions/743423499930455552?lang=zh-CN&productLineId=1 和 https://club.kdcloud.com/knowledge/825174053001182464?productLineId=2&isKnowledge=2&lang=zh-CN 。
+- **20:09 用户授权后已开启【部门共享】**：系统参数 → 应用 → 资产管理 → 固定资产 → 资产卡片 → 部门共享（组织 `ryhk.test`）由关变开，点击保存后页面显示绿色“保存成功”，保存状态“已保存”。
+- 开启后使用部门变更通过：卡 `000005`，`field="fa_card_real.headusedept"`，`beforevalue=Org-00002`、`aftervalue=Org-00004`，标准 add 返回 `successCount=1`、`id=2644590621125275648`、`number=ryhk.tes0BG026120000003`。标准 query 回查 `billstatus=A`、`auditdate=null`，fieldentry 前后值已被金蝶解析为真实部门内码；`ap_assetchange_query` 按系统单号返回 `totalCount=1`、A。
+- 开启后**部门+使用人联合转移**一次建单通过：卡 `000006`，两条 fieldentry（`fa_card_real.headusedept` 和 `fa_card_real.headuseperson`），changeitem `headusedept`+`headuseperson`；返回 `successCount=1`、`id=2644590787974664192`、`number=ryhk.tes0BG026120000004`。标准 query 回查 `billstatus=A`、`auditdate=null`，两条 fieldentry 都保留；`ap_assetchange_query` 回查 `totalCount=1`、A。至此共 3 张 A 暂存验证单：`...0002` 使用人、`...0003` 使用部门、`...0004` 部门+使用人联合转移。存放地点变更契约尚未验证。
+- 代码：`RealAssetChangeDocuments` 在标准 add 使用人变更基础上新增 `buildTransferChange`（一张资产生成两条 fieldentry：使用部门+使用人），通过新增单元测试；**尚未接入 `RealBusinessDispatch`，还需将飞书转移审批的新责任人/转入部门/存放地点解析到金蝶编码并接线。**
+- 代码：`RealAssetChangeDocuments` 已改为“标准 add 使用人变更 + 按 add 返回的 number 用 `ap_assetchange_query` 回查 A”；旧零代码保存请求构造已移除。新增/更新 9 个单测通过（JDK21 用 `D:\IntelliJ IDEA 2025.3.3\jbr`）。**尚未接入 `RealBusinessDispatch`，需要先解决转移的新责任人/转入部门/存放地点到金蝶编码的解析。**
+
+### 已核实的资产与组织值
+
+- 行政组织（部门）列表：
+  - `Org-00003` 是 **广东茹翼航空科技有限公司（公司）**，不是部门；
+  - 运营管理中心 = `Org-00002`；
+  - 实施部 = `Org-00004`。
+- 当前基础目录把内部部门「测试部门」映射到 `Org-00003`；该值实际是公司组织码，**不能当作使用部门码使用，需后续纠正映射**。
+- 资产卡：
+  - `000003`：`bizstatus=CLEARAPPLYING`，正在清理申请，不能用于本次变更；
+  - `000004`/`000005`/`000006`：已审核 C、`bizstatus=READY`，使用部门运营管理中心（`Org-00002`），入账日期 2026-08-01；
+  - `000007`：已审核 C、READY、在库，但入账日期 2026-12-21（未用于变更保存）；
+  - `000001`：已被手工变更使用（使用人小汪），不建议作为首次自动测试样本。
+- 存放地点“办公室”在 `fa_storeplace` 列表中的编码为 `1`（2026-12-28 实测）。
+
+### 代码状态
+
+- 已新增尚未接线的 `RealAssetChangeDocuments` 与 `RealAssetChangeDocumentsTest`：覆盖稳定单号（`FC` 前缀）、使用部门变更请求构造、数组包装、查询结果解析、先查后写、回查为 A 才确认成功、已有单据不重写。
+- 本地新增测试类通过；该适配类**没有接入发布/自动调度**，线上转移仍保持原“待金蝶接口”状态，避免在契约未确认时误标已核对。
+
+### 20:44 真实飞书转移审批已捕获，开始接 dispatch
+
+- 用户提交并审批通过测试转移单：实例 `781559C1-DE96-4D49-9891-875A460C194E`、序号 `202612280015`、`approval_code=E111E742-A4C4-43AB-907D-75857CE6A925`。刷新捕获后 ASSET 从 5 条变 6 条；旧版代码 preview 为 `AWAITING_ERP / 资产转移需真实资产卡片及资产变更单接口`，说明已进入 `RealBusinessDispatch` 的 CHANGE 分支但尚未写金蝶。
+- 这条真实审批的飞书原始字段：`转入部门=[{"name":"试飞工程中心","open_id":"od-dff39362b0fde34fb70f9463848aa4c2"}]`；`新责任人.value=["58922bdd"]`（另有 `open_ids=["ou_0b56fded898f484a2e05bf3196af0952"]`）；`存放地点="办公室"`；明细 `资产编码=ryhk.tes0DZSB_000002`、`使用部门=运营管理中心`、`责任人=58922bdd`。飞书控件的部门用数组对象的 `open_id`，人员 value 是字符串数组，与旧合成样例的 `open_department_id` 不同，接线必须兼容。
+- 用户授权做临时测试映射后，经 `PUT /api/delivery/foundation`（revision 7 → 8）添加：`试飞工程中心`，code/feishuId=`od-dff39362b0fde34fb70f9463848aa4c2`，金蝶部门 `Org-00004`。原“测试部门→Org-00003”与人员映射未动。`/foundation/resolve` 确认部门→Org-00004、人员 `58922bdd`→ID-000010（found=true）。**此映射是联调用临时映射，不是正式组织关系。**
+- 代码：`RealBusinessDispatch.dispatch` 已新增 `CHANGE` 分支（仅单资产）；解析转入部门/新责任人、校验卡片 `bizstatus=READY`、从金蝶卡片回查 `headusedept_name/headuseperson_name/storeplace_name` 作为 before、存放地点与当前不同则返回 `NEEDS_MAPPING`（不写未经验证的字段）；满足时调用 `buildTransferChange` → `addAndReadback`（标准 add + `ap_assetchange_query` 回查 A），成功写 `document_relation` 并返回 VERIFIED。**尚未部署，需更新虚拟机后调用 approvals/refresh 触发该审批的 dispatch 端到端验证。**
+- 21:11 部署 `8833128` 后调用 approvals/refresh，首次自动 dispatch 进入真正写单但返回 FAILED：`金蝶资产变更单保存失败：金蝶接口失败: 603 - 记账日期不在会计政策“中国准则会计政策”当前期间范围内。` 说明字段映射通过，错误是我传了 `LocalDate.now`（2026-12-28），而测试账套当前会计期间是 2026-09（手动成功单用 2026-09-30/业务日期 2026-09-01）；这次失败没有建单或 document_relation。已把转账记账日期/业务日期改成 real-test 配置 `integration.real-test.asset-change-date`（默认 2026-09-30）和 `asset-change-biz-date`（默认 2026-09-01），待下一次部署重试。
+
+### 21:19 端到端成功：飞书转移审批自动生成金蝶 A 暂存单并回查核对
+
+- 更新并加载 `00dc9f7` 后调用 `POST /api/delivery/common/approvals/refresh`（21:19:04Z），审批 `781559C1-DE96-4D49-9891-875A460C194E` 自动从 `FAILED` 变为 **`sync_status=VERIFIED`**，`last_error`（原因字段）为“金蝶资产变更单已保存并回查核对（使用部门+使用人）”。`module-status`：ASSET `approvals=6, linked=6, waiting=0, failed=0`。
+- 回查到的自动生成单：系统单号 **`ryhk.tes0BG026120000005`**、id **`2644625669870366720`**、`billstatus=A`、`auditdate=null`、`createtime=2026-12-28 21:19:07`、`changedate=2026-09-30`。标准 query 显示两条 fieldentry：
+  - `fa_card_real.headusedept`，beforevalue 解析为运营管理中心内码 `2556023799606690816`，aftervalue 解析为实施部内码 `2616786136437114880`，bizdate1=`2026-09-01`。
+  - `fa_card_real.headuseperson`，beforevalue=`""`，aftervalue 小汪内码 `2634833135786806272`，bizdate1=`2026-09-01`。
+  - remark 为审批变更原因 `D03接口联调测试：从运营管理中心转入试飞工程中心，临时映射金蝶实施部`；`changeitem` 回查得到“使用人/使用部门”。卡 `000002` 的业务状态由 READY 变为 `CHG`，无审核。 
+- 修复展示：`CommonDeliveryApi.preview` 原来仅在 action 为 DISPOSAL/REQUISITION 时回填 VERIFIED 和 documentNo；已把 CHANGE 加入。这样审批详情/预览能显示 VERIFIED、单号和 A 状态，而不是回显调度前的 AWAITING_ERP。

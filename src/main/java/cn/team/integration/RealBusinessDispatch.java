@@ -28,6 +28,11 @@ class RealBusinessDispatch {
     private String ocrExecutable = "";
     @org.springframework.beans.factory.annotation.Value("${integration.real-test.finance-auto-save-draft:false}")
     private boolean autoSaveExpenseDraft;
+    /** Last open accounting date of the test policy; overridable for a different test ledger. */
+    @org.springframework.beans.factory.annotation.Value("${integration.real-test.asset-change-date:2026-09-30}")
+    private String assetChangeDate = "2026-09-30";
+    @org.springframework.beans.factory.annotation.Value("${integration.real-test.asset-change-biz-date:2026-09-01}")
+    private String assetChangeBizDate = "2026-09-01";
 
     RealBusinessDispatch(EnterpriseApiClient api, JdbcTemplate db, ObjectMapper json,
                          FinanceService finance, AssetsService assets, FeishuAssetFormAdapter assetAdapter, FoundationMappings foundation) {
@@ -77,7 +82,7 @@ class RealBusinessDispatch {
                             withMappingStatus(Map.of("business",business.name(),"action",action.name(),"lineCount",lineCount), approval, ""));
                 }
                 if (action!=AssetAction.REQUISITION) {
-                    yield new Outcome("AWAITING_ERP", "资产转移需真实资产卡片及资产变更单接口",
+                    yield new Outcome("AWAITING_ERP", "资产转移字段验证通过，待金蝶资产变更单新增及回查",
                             withMappingStatus(Map.of("business",business.name(),"action",action.name()), approval, ""));
                 }
                 var doc=assets.mapDocument(normalized);
@@ -170,6 +175,10 @@ class RealBusinessDispatch {
                     && "REQUISITION".equals(outcome.result().get("action"))) {
                 outcome=dispatchAssetRequisition(approval,outcome);
             }
+            if (business==Business.ASSET && "AWAITING_ERP".equals(outcome.stage())
+                    && "CHANGE".equals(outcome.result().get("action"))) {
+                outcome=dispatchAssetChange(approval,outcome);
+            }
         } catch (IllegalArgumentException ex) {
             String detail=ex.getMessage();
             outcome=new Outcome("NEEDS_MAPPING",detail==null||detail.isBlank()
@@ -226,6 +235,131 @@ class RealBusinessDispatch {
             return new Outcome("FAILED","金蝶清理申请单写入或回查未通过："
                     +(detail==null||detail.isBlank()?error.getClass().getSimpleName():detail),pending.result());
         }
+    }
+
+    private Outcome dispatchAssetChange(JsonNode approval, Outcome pending) {
+        try {
+            var normalized=assetAdapter.normalize(approval,null);
+            var codes=codes(approval,"");
+            if (codes.organizationCode().isBlank() || codes.applicantCode().isBlank()) {
+                return new Outcome("NEEDS_MAPPING", "缺少金蝶组织或申请人真实映射", pending.result());
+            }
+            Object assetLines=normalized.fields().get("assets");
+            if (!(assetLines instanceof List<?> lines) || lines.size()!=1
+                    || !(lines.get(0) instanceof Map<?,?> line)) {
+                return new Outcome("NEEDS_MAPPING", "当前仅支持单资产转移，多资产尚未开放", pending.result());
+            }
+            String assetCode=Objects.toString(line.get("assetCode"),"").strip();
+            if (assetCode.isBlank()) return new Outcome("NEEDS_MAPPING", "缺少资产编码", pending.result());
+
+            String departmentFeishuId=referenceId(normalized.fields().get("transferInDepartment"),
+                    "open_department_id","open_id","department_id","id");
+            String departmentCode=foundation.resolveVerified(FoundationMappings.Type.DEPARTMENT,
+                    departmentFeishuId,codes.organizationCode()).orElse("");
+            if (departmentFeishuId.isBlank() || departmentCode.isBlank()) {
+                return new Outcome("NEEDS_MAPPING", "转入部门未找到已验证的金蝶部门编码", pending.result());
+            }
+            String personFeishuId=referenceId(normalized.fields().get("newResponsiblePerson"),
+                    "open_id","user_id","id");
+            String personCode=foundation.resolveVerified(FoundationMappings.Type.PERSON,
+                    personFeishuId,codes.organizationCode()).orElse("");
+            if (personFeishuId.isBlank() || personCode.isBlank()) {
+                return new Outcome("NEEDS_MAPPING", "新责任人未找到已验证的金蝶人员编码", pending.result());
+            }
+
+            CardState card=currentAssetCard(codes.organizationCode(),assetCode);
+            if (!"READY".equals(card.businessStatus())) {
+                return new Outcome("NEEDS_MAPPING", "资产卡片业务状态不是 READY：" + card.businessStatus(), pending.result());
+            }
+            String requestedStorage=Objects.toString(normalized.fields().get("storageLocation"),"").strip();
+            if (!requestedStorage.equals(card.storageLocation())) {
+                return new Outcome("NEEDS_MAPPING", "存放地点变更契约尚未验证，当前=" + card.storageLocation()
+                        + "，申请=" + requestedStorage, pending.result());
+            }
+            if (card.departmentName().isBlank()) {
+                return new Outcome("NEEDS_MAPPING", "无法从当前卡片取得变更前使用部门", pending.result());
+            }
+            var payload=RealAssetChangeDocuments.buildTransferChange(normalized,codes,
+                    java.time.LocalDate.parse(assetChangeDate),java.time.LocalDate.parse(assetChangeBizDate),
+                    card.departmentName(),departmentCode,card.personName(),personCode);
+            var documents=new RealAssetChangeDocuments(api,json);
+            var saved=documents.addAndReadback(approval.path("instance_code").asText(),payload);
+            db.update("""
+                INSERT INTO document_relation(instance_id,kingdee_organization_code,kingdee_form_id,document_no,document_status)
+                VALUES(?,?,?,?,?)
+                ON DUPLICATE KEY UPDATE document_status=VALUES(document_status),updated_at=CURRENT_TIMESTAMP
+                """,approval.path("instance_code").asText(),codes.organizationCode(),
+                    RealAssetChangeDocuments.FORM_ID,saved.billNo(),saved.status());
+            var details=new LinkedHashMap<>(pending.result());
+            details.put("documentNo",saved.billNo());
+            details.put("documentStatus",saved.status());
+            details.put("changeItems",List.of("使用部门","使用人"));
+            return new Outcome("VERIFIED","金蝶资产变更单已保存并回查核对（使用部门+使用人）",details);
+        } catch (IllegalArgumentException invalid) {
+            String detail=invalid.getMessage();
+            return new Outcome("NEEDS_MAPPING",detail==null||detail.isBlank()
+                    ?"转移字段无法完成金蝶资产变更单校验":"转移字段无法完成金蝶资产变更单校验："+detail,pending.result());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return new Outcome("FAILED","金蝶资产变更单写入被中断",pending.result());
+        } catch (Exception error) {
+            String detail=error.getMessage();
+            return new Outcome("FAILED","金蝶资产变更单写入或回查未通过："
+                    +(detail==null||detail.isBlank()?error.getClass().getSimpleName():detail),pending.result());
+        }
+    }
+
+    private static String referenceId(Object value, String... keys) {
+        if (value instanceof String text) return text.strip();
+        if (value instanceof List<?> list) {
+            for (Object item : list) {
+                String id=referenceId(item,keys);
+                if (!id.isBlank()) return id;
+            }
+        }
+        if (value instanceof Map<?,?> map) {
+            for (String key : keys) {
+                Object item=map.get(key);
+                if (item instanceof String text && !text.isBlank()) return text.strip();
+            }
+        }
+        return "";
+    }
+
+    private record CardState(String businessStatus, String departmentName,
+                             String personName, String storageLocation) {}
+
+    private CardState currentAssetCard(String organizationCode, String assetCode) throws Exception {
+        var lookup=new RealAssetCardLookup(api,json);
+        Map<String,Object> view=lookup.list(organizationCode,assetCode);
+        Object rawCards=view.get("cards");
+        if (!(rawCards instanceof List<?> cards)) throw new IllegalStateException("Asset card lookup returned no cards");
+        Map<?,?> found=null;
+        for (Object rawCard : cards) {
+            if (rawCard instanceof Map<?,?> card && assetCode.equals(String.valueOf(card.get("number")))) {
+                if (found!=null) throw new IllegalStateException("Multiple asset cards matched " + assetCode);
+                found=card;
+            }
+        }
+        if (found==null) throw new IllegalStateException("资产卡片不存在：" + assetCode);
+        String id=Objects.toString(found.get("id"),"").strip();
+        if (id.isBlank()) throw new IllegalStateException("资产卡片缺少id：" + assetCode);
+        Map<String,Object> detailRequest=new LinkedHashMap<>();
+        detailRequest.put("pageNo",1);
+        detailRequest.put("pageSize",20);
+        detailRequest.put("data",Map.of("id",id));
+        JsonNode response=api.queryKingdee("/v2/fa/fa_asset_card/query",detailRequest);
+        JsonNode rows=response.path("data").path("rows");
+        if (!rows.isArray() || rows.size()!=1) throw new IllegalStateException("资产卡片详情回查数量异常");
+        JsonNode row=rows.get(0);
+        if (!assetCode.equals(row.path("number").asText())) throw new IllegalStateException("资产卡片详情编码不一致");
+        return new CardState(row.path("bizstatus").asText(""), text(row,"headusedept_name"),
+                text(row,"headuseperson_name"), text(row,"storeplace_name"));
+    }
+
+    private static String text(JsonNode row, String field) {
+        JsonNode value=row.path(field);
+        return value.isMissingNode()||value.isNull() ? "" : value.asText("").strip();
     }
 
     private Outcome dispatchAssetRequisition(JsonNode approval, Outcome pending) {

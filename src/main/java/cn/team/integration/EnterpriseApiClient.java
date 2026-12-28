@@ -2,6 +2,7 @@ package cn.team.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.*;
 import java.nio.file.*;
@@ -16,6 +17,9 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(name="integration.real-test.enabled", havingValue="true")
 public class EnterpriseApiClient {
+    private static final DateTimeFormatter MATERIAL_TIME=DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    @Value("${integration.material-lookup-bitable.app-token:}") private String materialLookupAppToken;
+    @Value("${integration.material-lookup-bitable.table-id:}") private String materialLookupTableId;
     private final ObjectMapper json;
     private final Path credentials;
     private final String appId, clientId, username, accountId, kingdee;
@@ -207,7 +211,11 @@ public class EnterpriseApiClient {
                 .header("Authorization","Bearer "+token);
         var response=client.send(b.method(method,body==null?HttpRequest.BodyPublishers.noBody():
                 HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofString());
-        if(response.statusCode()!=200) throw new IllegalStateException("飞书接口请求失败");
+        if(response.statusCode()!=200) {
+            String detail=response.body()==null?"":response.body();
+            if(detail.length()>300) detail=detail.substring(0,300);
+            throw new IllegalStateException("飞书接口请求失败 HTTP "+response.statusCode()+" "+detail);
+        }
         JsonNode result=json.readTree(response.body());
         if(result.path("code").asInt(-1)!=0) throw new IllegalStateException("飞书业务接口失败: "+result.path("code").asText());
         return result.path("data");
@@ -265,9 +273,18 @@ public class EnterpriseApiClient {
 
     int publishMaterials(List<Map<String,Object>> materials) throws Exception {
         JsonNode target=config("material-bitable.json");
+        if(materialLookupAppToken!=null&&!materialLookupAppToken.isBlank()
+                &&materialLookupTableId!=null&&!materialLookupTableId.isBlank()) {
+            var lookup=json.createObjectNode();
+            lookup.put("app_token",materialLookupAppToken.trim());
+            lookup.put("table_id",materialLookupTableId.trim());
+            target=lookup;
+        }
         if(!target.hasNonNull("table_id")||!target.hasNonNull("app_token"))return -1;
         String token=feishuToken();
-        String base="/bitable/v1/apps/"+target.path("app_token").asText()+"/tables/"+target.path("table_id").asText()+"/records";
+        String app=target.path("app_token").asText(), table=target.path("table_id").asText();
+        Map<String,Integer> fieldTypes=ensureMaterialDisplayFields(token,app,table);
+        String base="/bitable/v1/apps/"+app+"/tables/"+table+"/records";
         Map<String,JsonNode> existing=new HashMap<>();
         String page="";
         do {
@@ -283,11 +300,25 @@ public class EnterpriseApiClient {
         for(var material:materials){
             String org=Objects.toString(material.get("organization_code"),""),code=Objects.toString(material.get("material_code"),"");
             String key=org+" / "+code;
-            Map<String,String> fields=Map.of("物料标识",key,"组织编码",org,"物料编码",code,
-                "物料名称",Objects.toString(material.get("material_name"),""),"基本单位",Objects.toString(material.get("unit_code"),""),
-                "状态",Boolean.TRUE.equals(material.get("active"))?"有效":"停用");
+            Map<String,Object> fields=new LinkedHashMap<>();
+            fields.put("物料标识",key);
+            fields.put("组织编码",org);
+            fields.put("物料编码",code);
+            fields.put("物料名称",Objects.toString(material.get("material_name"),""));
+            fields.put("基本单位",Objects.toString(material.get("unit_code"),""));
+            fields.put("状态",Boolean.TRUE.equals(material.get("active"))?"有效":"停用");
+            String specification=Objects.toString(material.get("specification"),"");
+            // Feishu's approval "引用多维表格" lookup hides a row when any
+            // referenced field is empty. Keep the real value when present,
+            // otherwise show an explicit placeholder instead of a blank.
+            fields.put("规格型号",specification.isBlank()?"未回填":specification);
+            fields.put("库存仓库",Objects.toString(material.get("warehouse_code"),""));
+            fields.put("可用余量",bitableQuantity(fieldTypes,material.get("available_quantity")));
+            fields.put("库存状态",bitableStockState(material));
+            fields.put("库存更新时间",bitableStockTime(material.get("queried_at")));
             JsonNode old=existing.get(key);
-            if(old!=null&&fields.entrySet().stream().allMatch(e->e.getValue().equals(bitableText(old.path("fields").path(e.getKey())))))continue;
+            if(old!=null&&fields.entrySet().stream().allMatch(e->
+                    sameBitableValue(e.getValue(),old.path("fields").path(e.getKey()))))continue;
             if(old==null){
                 UUID hash=UUID.nameUUIDFromBytes(("material:"+key).getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 String clientToken=new UUID((hash.getMostSignificantBits()&0xffffffffffff0fffL)|0x4000L,hash.getLeastSignificantBits()).toString();
@@ -297,7 +328,91 @@ public class EnterpriseApiClient {
         }
         return changed;
     }
-    private String bitableText(JsonNode value) {
+
+    /**
+     * The existing material table is also the Feishu lookup source. Add the
+     * display columns once with the Feishu field API; the app needs edit access
+     * to the table. A pre-existing quantity column may be text or number.
+     */
+    private Map<String,Integer> ensureMaterialDisplayFields(String token,String app,String table) throws Exception {
+        String path="/bitable/v1/apps/"+app+"/tables/"+table+"/fields";
+        Map<String,Integer> types=new LinkedHashMap<>();
+        String page="";
+        do {
+            String url=path+"?page_size=100"+(page.isBlank()?"":"&page_token="+
+                    java.net.URLEncoder.encode(page,java.nio.charset.StandardCharsets.UTF_8));
+            JsonNode data=feishuCall("GET",url,null,token);
+            for(JsonNode field:data.path("items")) {
+                String name=field.path("field_name").asText();
+                if(!name.isBlank()) types.put(name,field.path("type").asInt(-1));
+            }
+            page=data.path("has_more").asBoolean()?data.path("page_token").asText():"";
+        } while(!page.isBlank());
+        for(Map.Entry<String,Integer> required:materialDisplayFieldTypes().entrySet()) {
+            String name=required.getKey(); int type=required.getValue();
+            Integer existing=types.get(name);
+            if(existing==null) {
+                feishuCall("POST",path,Map.of("field_name",name,"type",type),token);
+                types.put(name,type);
+            } else if("可用余量".equals(name)&&existing!=1&&existing!=2) {
+                throw new IllegalStateException("飞书物料表字段类型不适用: "+name+" type="+existing);
+            } else if(!"可用余量".equals(name)&&existing!=type) {
+                throw new IllegalStateException("飞书物料表字段类型不适用: "+name+" type="+existing);
+            }
+        }
+        return types;
+    }
+
+    private static Map<String,Integer> materialDisplayFieldTypes() {
+        Map<String,Integer> fields=new LinkedHashMap<>();
+        fields.put("规格型号",1);
+        fields.put("库存仓库",1);
+        fields.put("可用余量",2);
+        fields.put("库存状态",1);
+        fields.put("库存更新时间",1);
+        return fields;
+    }
+
+    private static Object bitableQuantity(Map<String,Integer> types,Object raw) {
+        if(raw==null) return null;
+        BigDecimal quantity=raw instanceof BigDecimal value?value:new BigDecimal(raw.toString());
+        quantity=quantity.stripTrailingZeros();
+        return Integer.valueOf(1).equals(types.get("可用余量"))?quantity.toPlainString():quantity;
+    }
+
+    private static String bitableStockState(Map<String,Object> material) {
+        if(!Boolean.TRUE.equals(material.get("active"))) return "停用";
+        String state=Objects.toString(material.get("query_state"),"");
+        return switch(state) {
+            case MaterialInventorySync.OK -> "正常";
+            case MaterialInventorySync.NO_RECORD -> "未查到";
+            case MaterialInventorySync.ERROR -> "查询失败";
+            case MaterialInventorySync.DISABLED -> "停用";
+            default -> "未同步";
+        };
+    }
+
+    private static String bitableStockTime(Object value) {
+        if(value==null) return "";
+        if(value instanceof java.sql.Timestamp ts) return ts.toLocalDateTime().format(MATERIAL_TIME);
+        if(value instanceof java.time.LocalDateTime ts) return ts.format(MATERIAL_TIME);
+        return value.toString();
+    }
+
+    private static String comparableText(Object value) {
+        if(value==null) return "";
+        if(value instanceof BigDecimal decimal) return decimal.stripTrailingZeros().toPlainString();
+        return value.toString();
+    }
+
+    private static boolean sameBitableValue(Object desired,JsonNode actual) {
+        String left=comparableText(desired),right=bitableText(actual);
+        if(left.equals(right)) return true;
+        try { return new BigDecimal(left).compareTo(new BigDecimal(right))==0; }
+        catch(NumberFormatException notNumeric) { return false; }
+    }
+
+    private static String bitableText(JsonNode value) {
         if(value.isArray()){
             StringBuilder text=new StringBuilder();
             value.forEach(part->text.append(part.path("text").asText()));

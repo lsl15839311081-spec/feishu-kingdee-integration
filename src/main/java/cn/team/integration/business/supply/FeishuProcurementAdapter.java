@@ -59,9 +59,21 @@ public class FeishuProcurementAdapter {
             var cells = controls(row);
             Map<String,Object> item = new LinkedHashMap<>();
             copy(cells, item, "widget17923890007680001", "expenseItem");
-            copy(cells, item, "widget17923823789520001", "materialCode");
-            copy(cells, item, "widget16510609105290001", "materialName");
-            copy(cells, item, "widget16510609161480001", "specification");
+            // The 2026-12-28 form uses a "引用多维表格" control inside the
+            // detail row. Feishu returns its referenced fields as flat child
+            // controls in the approval instance: code, name, unit, model, etc.
+            copy(cells, item, "widget17984347899700001", "materialCode");
+            copy(cells, item, "widget17984347899710001", "materialName");
+            copy(cells, item, "widget17984347899730001", "purchaseUnit");
+            copy(cells, item, "widget17984347899730002", "specification");
+            // Keep the old manual widget IDs as a fallback for saved/test
+            // samples and approvals submitted before the form was republished.
+            if(!item.containsKey("materialCode"))
+                copy(cells, item, "widget17923823789520001", "materialCode");
+            if(!item.containsKey("materialName"))
+                copy(cells, item, "widget16510609105290001", "materialName");
+            if(!item.containsKey("specification"))
+                copy(cells, item, "widget16510609161480001", "specification");
             copy(cells, item, "widget16510609215120001", "quantity");
             copy(cells, item, "widget16510609358260001", "submittedAmount");
             items.add(item);
