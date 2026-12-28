@@ -42,9 +42,12 @@ class MaterialBitablePublishTest {
         material.put("specification","MODEL-1"); material.put("warehouse_code","CK-001");
         material.put("available_quantity",new BigDecimal("118.000000")); material.put("query_state","OK");
         material.put("queried_at",Timestamp.valueOf("2026-12-28 10:30:00"));
-        int changed=api.publishMaterials(List.of(material));
+        Map<String,Object> blank=new LinkedHashMap<>(material);
+        blank.put("material_code","Item-00000002"); blank.put("material_name","物料2");
+        blank.put("specification",""); blank.put("available_quantity",null); blank.put("query_state","NO_RECORD");
+        int changed=api.publishMaterials(List.of(material,blank));
 
-        assertEquals(1,changed);
+        assertEquals(2,changed);
         assertEquals(5,createdFields.size());
         assertEquals(List.of("规格型号","库存仓库","可用余量","库存状态","库存更新时间"),
                 createdFields.stream().map(f->((Map<?,?>)f).get("field_name")).toList());
@@ -55,6 +58,10 @@ class MaterialBitablePublishTest {
         assertEquals(0,new BigDecimal("118").compareTo(record.path("可用余量").decimalValue()));
         assertEquals("正常",record.path("库存状态").asText());
         assertEquals("2026-12-28 10:30:00",record.path("库存更新时间").asText());
+        JsonNode blankRecord=json.valueToTree(((Map<?,?>)createdRecords.get(1)).get("fields"));
+        assertEquals("未回填",blankRecord.path("规格型号").asText());
+        assertEquals("未查到",blankRecord.path("库存状态").asText());
+        assertTrue(blankRecord.path("可用余量").isNull());
     }
 
     @Test void configuredLookupTargetOverridesCredentialFileTarget() throws Exception {

@@ -246,7 +246,11 @@ public class EnterpriseApiClient {
             fields.put("物料名称",Objects.toString(material.get("material_name"),""));
             fields.put("基本单位",Objects.toString(material.get("unit_code"),""));
             fields.put("状态",Boolean.TRUE.equals(material.get("active"))?"有效":"停用");
-            fields.put("规格型号",Objects.toString(material.get("specification"),""));
+            String specification=Objects.toString(material.get("specification"),"");
+            // Feishu's approval "引用多维表格" lookup hides a row when any
+            // referenced field is empty. Keep the real value when present,
+            // otherwise show an explicit placeholder instead of a blank.
+            fields.put("规格型号",specification.isBlank()?"未回填":specification);
             fields.put("库存仓库",Objects.toString(material.get("warehouse_code"),""));
             fields.put("可用余量",bitableQuantity(fieldTypes,material.get("available_quantity")));
             fields.put("库存状态",bitableStockState(material));
