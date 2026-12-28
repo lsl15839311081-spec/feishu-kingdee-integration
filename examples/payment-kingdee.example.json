@@ -10,12 +10,31 @@
   "defaultOrgCode": "ryhk.test",
   "defaultPayeeType": "bos_user",
   "organizations": {
-    "ryhk.test": {"id": "", "masterid": "", "number": "ryhk.test", "name": "", "simplename": ""}
+    "ryhk.test": {
+      "id": "100000",
+      "masterid": "100000",
+      "number": "ryhk.test",
+      "name": "广东茹翼航空科技有限责任公司",
+      "simplename": "茹翼航空"
+    }
   },
-  "billType": {"id": "", "masterid": "", "number": "", "name": "", "simplename": ""},
+  "billType": {
+    "id": "668016814621498368",
+    "masterid": "668016814621498368",
+    "number": "ap_payapply_oth_BT_S",
+    "name": "其他付款申请",
+    "simplename": "其他付款申请"
+  },
   "currency": {
-    "id": "", "masterid": "", "number": "", "name": "", "simplename": "",
-    "sign": "", "isshowsign": true, "priceprecision": 2, "amtprecision": 2
+    "id": "1",
+    "masterid": "1",
+    "number": "CNY",
+    "name": "人民币",
+    "simplename": "人民币",
+    "sign": "￥",
+    "isshowsign": true,
+    "priceprecision": 2,
+    "amtprecision": 2
   },
   "payeeBindings": {
     "bos_user": {"codeField": "e_rectunit_number"},
