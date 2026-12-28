@@ -58,7 +58,8 @@ class CommonDeliveryApi {
             var result = new LinkedHashMap<String,Object>(outcome.result());
             if (business == Models.Business.ASSET
                     && ("DISPOSAL".equals(outcome.result().get("action"))
-                        || "REQUISITION".equals(outcome.result().get("action")))) {
+                        || "REQUISITION".equals(outcome.result().get("action"))
+                        || "CHANGE".equals(outcome.result().get("action")))) {
                 var stored = db.queryForList("SELECT status,last_error FROM sync_task WHERE task_key=?",
                         "REAL_BUSINESS:"+instanceId);
                 if (!stored.isEmpty() && "VERIFIED".equals(stored.getFirst().get("status"))) {

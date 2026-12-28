@@ -278,3 +278,12 @@ mvn test
 - 用户授权做临时测试映射后，经 `PUT /api/delivery/foundation`（revision 7 → 8）添加：`试飞工程中心`，code/feishuId=`od-dff39362b0fde34fb70f9463848aa4c2`，金蝶部门 `Org-00004`。原“测试部门→Org-00003”与人员映射未动。`/foundation/resolve` 确认部门→Org-00004、人员 `58922bdd`→ID-000010（found=true）。**此映射是联调用临时映射，不是正式组织关系。**
 - 代码：`RealBusinessDispatch.dispatch` 已新增 `CHANGE` 分支（仅单资产）；解析转入部门/新责任人、校验卡片 `bizstatus=READY`、从金蝶卡片回查 `headusedept_name/headuseperson_name/storeplace_name` 作为 before、存放地点与当前不同则返回 `NEEDS_MAPPING`（不写未经验证的字段）；满足时调用 `buildTransferChange` → `addAndReadback`（标准 add + `ap_assetchange_query` 回查 A），成功写 `document_relation` 并返回 VERIFIED。**尚未部署，需更新虚拟机后调用 approvals/refresh 触发该审批的 dispatch 端到端验证。**
 - 21:11 部署 `8833128` 后调用 approvals/refresh，首次自动 dispatch 进入真正写单但返回 FAILED：`金蝶资产变更单保存失败：金蝶接口失败: 603 - 记账日期不在会计政策“中国准则会计政策”当前期间范围内。` 说明字段映射通过，错误是我传了 `LocalDate.now`（2026-12-28），而测试账套当前会计期间是 2026-09（手动成功单用 2026-09-30/业务日期 2026-09-01）；这次失败没有建单或 document_relation。已把转账记账日期/业务日期改成 real-test 配置 `integration.real-test.asset-change-date`（默认 2026-09-30）和 `asset-change-biz-date`（默认 2026-09-01），待下一次部署重试。
+
+### 21:19 端到端成功：飞书转移审批自动生成金蝶 A 暂存单并回查核对
+
+- 更新并加载 `00dc9f7` 后调用 `POST /api/delivery/common/approvals/refresh`（21:19:04Z），审批 `781559C1-DE96-4D49-9891-875A460C194E` 自动从 `FAILED` 变为 **`sync_status=VERIFIED`**，`last_error`（原因字段）为“金蝶资产变更单已保存并回查核对（使用部门+使用人）”。`module-status`：ASSET `approvals=6, linked=6, waiting=0, failed=0`。
+- 回查到的自动生成单：系统单号 **`ryhk.tes0BG026120000005`**、id **`2644625669870366720`**、`billstatus=A`、`auditdate=null`、`createtime=2026-12-28 21:19:07`、`changedate=2026-09-30`。标准 query 显示两条 fieldentry：
+  - `fa_card_real.headusedept`，beforevalue 解析为运营管理中心内码 `2556023799606690816`，aftervalue 解析为实施部内码 `2616786136437114880`，bizdate1=`2026-09-01`。
+  - `fa_card_real.headuseperson`，beforevalue=`""`，aftervalue 小汪内码 `2634833135786806272`，bizdate1=`2026-09-01`。
+  - remark 为审批变更原因 `D03接口联调测试：从运营管理中心转入试飞工程中心，临时映射金蝶实施部`；`changeitem` 回查得到“使用人/使用部门”。卡 `000002` 的业务状态由 READY 变为 `CHG`，无审核。 
+- 修复展示：`CommonDeliveryApi.preview` 原来仅在 action 为 DISPOSAL/REQUISITION 时回填 VERIFIED 和 documentNo；已把 CHANGE 加入。这样审批详情/预览能显示 VERIFIED、单号和 A 状态，而不是回显调度前的 AWAITING_ERP。
