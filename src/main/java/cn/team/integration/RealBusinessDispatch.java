@@ -28,6 +28,11 @@ class RealBusinessDispatch {
     private String ocrExecutable = "";
     @org.springframework.beans.factory.annotation.Value("${integration.real-test.finance-auto-save-draft:false}")
     private boolean autoSaveExpenseDraft;
+    /** Last open accounting date of the test policy; overridable for a different test ledger. */
+    @org.springframework.beans.factory.annotation.Value("${integration.real-test.asset-change-date:2026-09-30}")
+    private String assetChangeDate = "2026-09-30";
+    @org.springframework.beans.factory.annotation.Value("${integration.real-test.asset-change-biz-date:2026-09-01}")
+    private String assetChangeBizDate = "2026-09-01";
 
     RealBusinessDispatch(EnterpriseApiClient api, JdbcTemplate db, ObjectMapper json,
                          FinanceService finance, AssetsService assets, FeishuAssetFormAdapter assetAdapter, FoundationMappings foundation) {
@@ -274,8 +279,8 @@ class RealBusinessDispatch {
             if (card.departmentName().isBlank()) {
                 return new Outcome("NEEDS_MAPPING", "无法从当前卡片取得变更前使用部门", pending.result());
             }
-            var today=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
-            var payload=RealAssetChangeDocuments.buildTransferChange(normalized,codes,today,today,
+            var payload=RealAssetChangeDocuments.buildTransferChange(normalized,codes,
+                    java.time.LocalDate.parse(assetChangeDate),java.time.LocalDate.parse(assetChangeBizDate),
                     card.departmentName(),departmentCode,card.personName(),personCode);
             var documents=new RealAssetChangeDocuments(api,json);
             var saved=documents.addAndReadback(approval.path("instance_code").asText(),payload);
