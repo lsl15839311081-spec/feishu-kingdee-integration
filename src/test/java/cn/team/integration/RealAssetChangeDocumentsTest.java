@@ -13,10 +13,9 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -24,9 +23,9 @@ class RealAssetChangeDocumentsTest {
     private static final String INSTANCE = "b76bfca0-8868-40ab-9e76-ed663fe2a677";
     private static final String ORG = "ryhk.test";
     private static final String APPLICANT = "ID-000010";
-    private static final String BEFORE_DEPT = "Org-00002";
-    private static final String AFTER_DEPT = "Org-00004";
     private static final String ASSET = "ryhk.tes0DZSB_000004";
+    private static final String GENERATED = "ryhk.tes0BG026120000002";
+    private static final String ID = "2644569264752743424";
     private final ObjectMapper json = new ObjectMapper();
     private final EnterpriseApiClient api = mock(EnterpriseApiClient.class);
 
@@ -43,34 +42,92 @@ class RealAssetChangeDocumentsTest {
     }
 
     private Map<String,Object> build() {
-        return RealAssetChangeDocuments.buildDepartmentChange(
+        return RealAssetChangeDocuments.buildUsePersonChange(
                 transfer(), new FoundationMappings.ApprovalCodes(ORG, APPLICANT, "Org-00003"),
-                LocalDate.of(2026, 9, 30), BEFORE_DEPT, AFTER_DEPT);
+                LocalDate.of(2026, 9, 30), LocalDate.of(2026, 9, 1), "0", APPLICANT);
     }
 
     @Test
-    void buildsMinimalUsingDepartmentChangeDraftFromTransferApproval() {
+    void buildsVerifiedStandardAddUsingPersonRequest() {
         Map<String,Object> request = build();
         assertThat(request)
                 .containsEntry("billstatus", "A")
                 .containsEntry("changedate", "2026-09-30")
                 .containsEntry("remark", "部门调整")
                 .containsEntry("org_number", ORG)
-                .containsEntry("appliantid_number", APPLICANT);
+                .containsEntry("appliantid_number", APPLICANT)
+                .doesNotContainKey("main_changebillentry");
         assertThat((String) request.get("billno")).startsWith("FC").hasSizeLessThanOrEqualTo(30);
-        assertThat(request.get("changeitem")).isEqualTo(List.of(Map.of("number", "headusedept")));
-        assertThat((List<?>) request.get("main_changebillentry")).singleElement().satisfies(raw -> {
+        assertThat(request.get("changeitem")).isEqualTo(List.of(Map.of("number", "headuseperson", "name", "使用人")));
+        assertThat((List<?>) request.get("fieldentry")).singleElement().satisfies(raw -> {
             assertThat(raw).isInstanceOf(Map.class);
             @SuppressWarnings("unchecked")
             var entry = (Map<String,Object>) raw;
             assertThat(entry)
-                    .containsEntry("m_assetnumber", ASSET)
-                    .containsEntry("m_realcardview_number", ASSET)
-                    .containsEntry("m_bef_headusedept_number", BEFORE_DEPT)
-                    .containsEntry("m_aft_headusedept_number", AFTER_DEPT)
-                    .containsEntry("m_isadjustdepre", "1");
-            assertThat(entry).doesNotContainKeys("billstatus", "m_realcard_number", "m_bef_assetname");
+                    .containsEntry("assetnumber", ASSET)
+                    .containsEntry("field", "fa_card_real.headuseperson")
+                    .containsEntry("beforevalue", "0")
+                    .containsEntry("aftervalue", APPLICANT)
+                    .containsEntry("reason", "部门调整")
+                    .containsEntry("isadjustdepre1", true)
+                    .containsEntry("bizdate1", "2026-09-01 00:00:00")
+                    .containsEntry("policyfield_number", "001")
+                    .doesNotContainKeys("fieldentry", "assetname");
         });
+        assertThat(request).doesNotContainValue(null);
+    }
+
+    @Test
+    void oneFieldEntryPerAssetAndBlankBeforeBecomesZero() {
+        var approval = transfer();
+        var fields = new LinkedHashMap<>(approval.fields());
+        fields.put("assets", List.of(
+                Map.of("assetCode", ASSET, "assetName", "电脑"),
+                Map.of("assetCode", "ryhk.tes0DZSB_000005", "assetName", "电脑")));
+        var multiple = new Approval(approval.instanceId(), Business.ASSET, approval.status(),
+                approval.applicantId(), fields);
+        var request = RealAssetChangeDocuments.buildUsePersonChange(
+                multiple, new FoundationMappings.ApprovalCodes(ORG, APPLICANT, "Org-00003"),
+                LocalDate.of(2026, 9, 30), LocalDate.of(2026, 9, 1), "", APPLICANT);
+        assertThat((List<?>) request.get("fieldentry")).hasSize(2);
+        @SuppressWarnings("unchecked")
+        var first = (Map<String,Object>) ((List<?>) request.get("fieldentry")).get(0);
+        assertThat(first).containsEntry("beforevalue", "0");
+    }
+
+    @Test
+    void refusesBadTransferInputAndMissingMappings() {
+        assertThatThrownBy(() -> RealAssetChangeDocuments.buildUsePersonChange(
+                transfer(), new FoundationMappings.ApprovalCodes(ORG, APPLICANT, "Org-00003"),
+                LocalDate.of(2026, 9, 30), LocalDate.of(2026, 9, 1), "0", ""))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> RealAssetChangeDocuments.buildUsePersonChange(
+                transfer(), new FoundationMappings.ApprovalCodes("", APPLICANT, "Org-00003"),
+                LocalDate.of(2026, 9, 30), LocalDate.of(2026, 9, 1), "0", APPLICANT))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> RealAssetChangeDocuments.buildUsePersonChange(
+                transfer(), new FoundationMappings.ApprovalCodes(ORG, APPLICANT, "Org-00003"),
+                LocalDate.of(2026, 9, 30), LocalDate.of(2026, 9, 1), APPLICANT, APPLICANT))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        var approval = transfer();
+        var fields = new LinkedHashMap<>(approval.fields());
+        fields.put("assets", List.of(Map.of("assetCode", "", "quantity", "1")));
+        var missing = new Approval(approval.instanceId(), Business.ASSET, approval.status(),
+                approval.applicantId(), fields);
+        assertThatThrownBy(() -> RealAssetChangeDocuments.buildUsePersonChange(
+                missing, new FoundationMappings.ApprovalCodes(ORG, APPLICANT, "Org-00003"),
+                LocalDate.of(2026, 9, 30), LocalDate.of(2026, 9, 1), "0", APPLICANT))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        fields = new LinkedHashMap<>(approval.fields());
+        fields.put("actionType", "领用");
+        var wrongAction = new Approval(approval.instanceId(), Business.ASSET, approval.status(),
+                approval.applicantId(), fields);
+        assertThatThrownBy(() -> RealAssetChangeDocuments.buildUsePersonChange(
+                wrongAction, new FoundationMappings.ApprovalCodes(ORG, APPLICANT, "Org-00003"),
+                LocalDate.of(2026, 9, 30), LocalDate.of(2026, 9, 1), "0", APPLICANT))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -84,34 +141,7 @@ class RealAssetChangeDocumentsTest {
     }
 
     @Test
-    void refusesSameDepartmentMissingAssetCodeAndWrongAction() {
-        assertThatThrownBy(() -> RealAssetChangeDocuments.buildDepartmentChange(
-                transfer(), new FoundationMappings.ApprovalCodes(ORG, APPLICANT, "Org-00003"),
-                LocalDate.of(2026, 9, 30), BEFORE_DEPT, BEFORE_DEPT))
-                .isInstanceOf(IllegalArgumentException.class);
-
-        var approval = transfer();
-        var fields = new LinkedHashMap<>(approval.fields());
-        fields.put("assets", List.of(Map.of("assetCode", "", "quantity", "1")));
-        var missing = new Approval(approval.instanceId(), Business.ASSET, approval.status(),
-                approval.applicantId(), fields);
-        assertThatThrownBy(() -> RealAssetChangeDocuments.buildDepartmentChange(
-                missing, new FoundationMappings.ApprovalCodes(ORG, APPLICANT, "Org-00003"),
-                LocalDate.of(2026, 9, 30), BEFORE_DEPT, AFTER_DEPT))
-                .isInstanceOf(IllegalArgumentException.class);
-
-        fields = new LinkedHashMap<>(approval.fields());
-        fields.put("actionType", "领用");
-        var wrongAction = new Approval(approval.instanceId(), Business.ASSET, approval.status(),
-                approval.applicantId(), fields);
-        assertThatThrownBy(() -> RealAssetChangeDocuments.buildDepartmentChange(
-                wrongAction, new FoundationMappings.ApprovalCodes(ORG, APPLICANT, "Org-00003"),
-                LocalDate.of(2026, 9, 30), BEFORE_DEPT, AFTER_DEPT))
-                .isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
-    void usesGeneratedArrayDataEnvelopeAndExactBillnoQuery() {
+    void usesStandardAddArrayEnvelopeAndExactBillnoQuery() {
         assertThat(RealAssetChangeDocuments.queryRequest("FCBILL"))
                 .containsEntry("pageNo", 1)
                 .containsEntry("pageSize", 20)
@@ -124,64 +154,92 @@ class RealAssetChangeDocumentsTest {
     void readsBackTheSingleExactBillNumberMatch() throws Exception {
         var response = json.readTree("""
                 {"status":true,"errorCode":"0","data":{"totalCount":1,"rows":[
-                  {"id":"7614287701202630981","billno":"FCBILL","billstatus":"A"}]}}
+                  {"id":"2640102772174752768","billno":"FCBILL","billstatus":"A"}]}}
                 """);
         when(api.queryKingdee(RealAssetChangeDocuments.QUERY_PATH,
                 RealAssetChangeDocuments.queryRequest("FCBILL"))).thenReturn(response);
         var found = new RealAssetChangeDocuments(api, json).find("FCBILL");
         assertThat(found.billNo()).isEqualTo("FCBILL");
         assertThat(found.status()).isEqualTo("A");
-        assertThat(found.id()).isEqualTo("7614287701202630981");
+        assertThat(found.id()).isEqualTo("2640102772174752768");
     }
 
     @Test
-    void savesOnceThenConfirmsByReadback() throws Exception {
-        var empty = json.readTree("""
-                {"status":true,"errorCode":"0","data":{"totalCount":0,"rows":[]}}
+    void addsViaStandardApiThenConfirmsGeneratedNumberByReadback() throws Exception {
+        var added = json.readTree("""
+                {"status":true,"errorCode":"0","data":{"failCount":"0","result":[{
+                  "billIndex":0,"billStatus":true,"entryIds":{},"errors":[],"id":"2644569264752743424",
+                  "keys":{"billno":"FCBILL"},"number":"ryhk.tes0BG026120000002","type":"Add"}],
+                  "successCount":"1"}}
                 """);
         var found = json.readTree("""
                 {"status":true,"errorCode":"0","data":{"totalCount":1,"rows":[
-                  {"id":"7614287701202630981","billno":"FCBILL","billstatus":"A"}]}}
+                  {"id":"2644569264752743424","billno":"ryhk.tes0BG026120000002","billstatus":"A"}]}}
                 """);
+        var request = build();
+        when(api.saveKingdee(eq(RealAssetChangeDocuments.ADD_PATH), any(),
+                eq("ASSET_CHANGE:" + INSTANCE))).thenReturn(added);
         when(api.queryKingdee(RealAssetChangeDocuments.QUERY_PATH,
-                RealAssetChangeDocuments.queryRequest("FCBILL"))).thenReturn(empty, found);
-        when(api.saveKingdee(eq(RealAssetChangeDocuments.SAVE_PATH), any(),
-                eq("ASSET_CHANGE:" + INSTANCE))).thenReturn(json.readTree("{\"status\":true,\"errorCode\":\"0\"}"));
-        var confirmed = new RealAssetChangeDocuments(api, json).saveAndReadback(INSTANCE,
-                Map.of("billno", "FCBILL"));
-        assertThat(confirmed.status()).isEqualTo("A");
-        verify(api).saveKingdee(eq(RealAssetChangeDocuments.SAVE_PATH),
-                eq(Map.of("data", List.of(Map.of("billno", "FCBILL")))), eq("ASSET_CHANGE:" + INSTANCE));
+                RealAssetChangeDocuments.queryRequest(GENERATED))).thenReturn(found);
+
+        var doc = new RealAssetChangeDocuments(api, json).addAndReadback(INSTANCE, request);
+        assertThat(doc.id()).isEqualTo(ID);
+        assertThat(doc.billNo()).isEqualTo(GENERATED);
+        assertThat(doc.status()).isEqualTo("A");
+        verify(api).saveKingdee(RealAssetChangeDocuments.ADD_PATH,
+                RealAssetChangeDocuments.saveRequest(request), "ASSET_CHANGE:" + INSTANCE);
+        verify(api).queryKingdee(RealAssetChangeDocuments.QUERY_PATH,
+                RealAssetChangeDocuments.queryRequest(GENERATED));
     }
 
     @Test
-    void existingDocumentIsReturnedWithoutWritingAgain() throws Exception {
-        var found = json.readTree("""
-                {"status":true,"errorCode":"0","data":{"totalCount":1,"rows":[
-                  {"id":"7614287701202630981","billno":"FCBILL","billstatus":"A"}]}}
+    void rejectsFailedAddResultBeforeReadback() throws Exception {
+        var added = json.readTree("""
+                {"status":true,"errorCode":"0","data":{"failCount":"1","result":[{
+                  "billIndex":0,"billStatus":false,"errors":[{"rowMsg":["no"]}],"id":"","number":null}],
+                  "successCount":"0"}}
                 """);
-        when(api.queryKingdee(RealAssetChangeDocuments.QUERY_PATH,
-                RealAssetChangeDocuments.queryRequest("FCBILL"))).thenReturn(found);
-        var existing = new RealAssetChangeDocuments(api, json).saveAndReadback(INSTANCE,
-                Map.of("billno", "FCBILL"));
-        assertThat(existing.status()).isEqualTo("A");
-        verify(api, never()).saveKingdee(anyString(), any(), anyString());
+        when(api.saveKingdee(eq(RealAssetChangeDocuments.ADD_PATH), any(), any())).thenReturn(added);
+        assertThatThrownBy(() -> new RealAssetChangeDocuments(api, json).addAndReadback(INSTANCE, build()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("新增未成功");
     }
 
     @Test
-    void rejectsNonDraftStatusAfterWrite() throws Exception {
-        var empty = json.readTree("""
-                {"status":true,"errorCode":"0","data":{"totalCount":0,"rows":[]}}
+    void rejectsNonDraftStatusAfterAdd() throws Exception {
+        var added = json.readTree("""
+                {"status":true,"errorCode":"0","data":{"failCount":"0","result":[{
+                  "billIndex":0,"billStatus":true,"id":"2644569264752743424",
+                  "keys":{"billno":"FCBILL"},"number":"ryhk.tes0BG026120000002","type":"Add"}],
+                  "successCount":"1"}}
                 """);
         var approved = json.readTree("""
                 {"status":true,"errorCode":"0","data":{"totalCount":1,"rows":[
-                  {"id":"7614287701202630981","billno":"FCBILL","billstatus":"C"}]}}
+                  {"id":"2644569264752743424","billno":"ryhk.tes0BG026120000002","billstatus":"C"}]}}
                 """);
-        when(api.queryKingdee(RealAssetChangeDocuments.QUERY_PATH,
-                RealAssetChangeDocuments.queryRequest("FCBILL"))).thenReturn(empty, approved);
-        when(api.saveKingdee(eq(RealAssetChangeDocuments.SAVE_PATH), any(),
-                eq("ASSET_CHANGE:" + INSTANCE))).thenReturn(json.readTree("{\"status\":true,\"errorCode\":\"0\"}"));
-        assertThatThrownBy(() -> new RealAssetChangeDocuments(api, json).saveAndReadback(INSTANCE,
-                Map.of("billno", "FCBILL"))).isInstanceOf(IllegalStateException.class);
+        when(api.saveKingdee(eq(RealAssetChangeDocuments.ADD_PATH), any(), any())).thenReturn(added);
+        when(api.queryKingdee(eq(RealAssetChangeDocuments.QUERY_PATH), any())).thenReturn(approved);
+        assertThatThrownBy(() -> new RealAssetChangeDocuments(api, json).addAndReadback(INSTANCE, build()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("不是暂存状态");
+    }
+
+    @Test
+    void failsWhenGeneratedBillCannotBeReadBack() throws Exception {
+        var added = json.readTree("""
+                {"status":true,"errorCode":"0","data":{"failCount":"0","result":[{
+                  "billIndex":0,"billStatus":true,"id":"2644569264752743424",
+                  "keys":{"billno":"FCBILL"},"number":"ryhk.tes0BG026120000002","type":"Add"}],
+                  "successCount":"1"}}
+                """);
+        var empty = json.readTree("""
+                {"status":true,"errorCode":"0","data":{"totalCount":0,"rows":[]}}
+                """);
+        when(api.saveKingdee(eq(RealAssetChangeDocuments.ADD_PATH), any(), any())).thenReturn(added);
+        when(api.queryKingdee(eq(RealAssetChangeDocuments.QUERY_PATH), any())).thenReturn(empty);
+        assertThatThrownBy(() -> new RealAssetChangeDocuments(api, json).addAndReadback(INSTANCE, build()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("未回查到单据");
+        verify(api, times(3)).queryKingdee(eq(RealAssetChangeDocuments.QUERY_PATH), any());
     }
 }
