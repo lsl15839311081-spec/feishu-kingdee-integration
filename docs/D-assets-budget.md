@@ -270,3 +270,10 @@ mvn test
 
 - 已新增尚未接线的 `RealAssetChangeDocuments` 与 `RealAssetChangeDocumentsTest`：覆盖稳定单号（`FC` 前缀）、使用部门变更请求构造、数组包装、查询结果解析、先查后写、回查为 A 才确认成功、已有单据不重写。
 - 本地新增测试类通过；该适配类**没有接入发布/自动调度**，线上转移仍保持原“待金蝶接口”状态，避免在契约未确认时误标已核对。
+
+### 20:44 真实飞书转移审批已捕获，开始接 dispatch
+
+- 用户提交并审批通过测试转移单：实例 `781559C1-DE96-4D49-9891-875A460C194E`、序号 `202612280015`、`approval_code=E111E742-A4C4-43AB-907D-75857CE6A925`。刷新捕获后 ASSET 从 5 条变 6 条；旧版代码 preview 为 `AWAITING_ERP / 资产转移需真实资产卡片及资产变更单接口`，说明已进入 `RealBusinessDispatch` 的 CHANGE 分支但尚未写金蝶。
+- 这条真实审批的飞书原始字段：`转入部门=[{"name":"试飞工程中心","open_id":"od-dff39362b0fde34fb70f9463848aa4c2"}]`；`新责任人.value=["58922bdd"]`（另有 `open_ids=["ou_0b56fded898f484a2e05bf3196af0952"]`）；`存放地点="办公室"`；明细 `资产编码=ryhk.tes0DZSB_000002`、`使用部门=运营管理中心`、`责任人=58922bdd`。飞书控件的部门用数组对象的 `open_id`，人员 value 是字符串数组，与旧合成样例的 `open_department_id` 不同，接线必须兼容。
+- 用户授权做临时测试映射后，经 `PUT /api/delivery/foundation`（revision 7 → 8）添加：`试飞工程中心`，code/feishuId=`od-dff39362b0fde34fb70f9463848aa4c2`，金蝶部门 `Org-00004`。原“测试部门→Org-00003”与人员映射未动。`/foundation/resolve` 确认部门→Org-00004、人员 `58922bdd`→ID-000010（found=true）。**此映射是联调用临时映射，不是正式组织关系。**
+- 代码：`RealBusinessDispatch.dispatch` 已新增 `CHANGE` 分支（仅单资产）；解析转入部门/新责任人、校验卡片 `bizstatus=READY`、从金蝶卡片回查 `headusedept_name/headuseperson_name/storeplace_name` 作为 before、存放地点与当前不同则返回 `NEEDS_MAPPING`（不写未经验证的字段）；满足时调用 `buildTransferChange` → `addAndReadback`（标准 add + `ap_assetchange_query` 回查 A），成功写 `document_relation` 并返回 VERIFIED。**尚未部署，需更新虚拟机后调用 approvals/refresh 触发该审批的 dispatch 端到端验证。**
