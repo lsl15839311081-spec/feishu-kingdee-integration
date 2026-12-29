@@ -25,7 +25,7 @@ class RealMasterData {
         this.inventoryWarehouse=inventoryWarehouse==null||inventoryWarehouse.isBlank()?"CK-001":inventoryWarehouse.trim();
     }
 
-    @Scheduled(initialDelay=30000,fixedDelayString="${integration.real-test.material-interval-ms:600000}")
+    @Scheduled(initialDelay=30000,fixedDelayString="${integration.real-test.material-interval-ms:180000}")
     void scheduled() {
         try { syncMaterials(); }
         catch(Exception ex) { /* The latest result is recorded in sync_task. */ }
