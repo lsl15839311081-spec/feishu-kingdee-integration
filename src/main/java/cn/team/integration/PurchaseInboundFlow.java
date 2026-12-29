@@ -85,6 +85,27 @@ class PurchaseInboundFlow {
 
     Map<String,Object> manual(String id) { return process(id); }
 
+    /** Read-only diagnostics: inspect the actual Kingdee documents linked to one approval. */
+    Map<String,Object> documents(String id) throws Exception {
+        Map<String,Object> result=new LinkedHashMap<>();
+        for(var target:List.of(
+                Map.entry("purchaseOrder",PO_QUERY),
+                Map.entry("purchaseReceipt",RECEIPT_QUERY))) {
+            String form=target.getKey().equals("purchaseOrder")?PO_FORM:RECEIPT_FORM;
+            List<String> numbers=db.queryForList("""
+                SELECT document_no FROM document_relation
+                WHERE instance_id=? AND kingdee_form_id=? ORDER BY id
+                """,String.class,id,form);
+            List<JsonNode> documents=new ArrayList<>();
+            for(String number:numbers) {
+                documents.add(api.queryKingdee(target.getValue(),
+                        Map.of("data",Map.of("billno",number),"pageNo",1,"pageSize",10)).path("data"));
+            }
+            result.put(target.getKey(),documents);
+        }
+        return result;
+    }
+
     private synchronized Map<String,Object> process(String id) {
         String key=TASK_KEY_PREFIX+id;
         db.update("""
@@ -394,4 +415,7 @@ class PurchaseInboundApi {
     private final PurchaseInboundFlow inbound;
     PurchaseInboundApi(PurchaseInboundFlow inbound) { this.inbound=inbound; }
     @PostMapping("/{id}/inbound") Map<String,Object> inbound(@PathVariable String id) { return inbound.manual(id); }
+    @GetMapping("/{id}/documents") Map<String,Object> documents(@PathVariable String id) throws Exception {
+        return inbound.documents(id);
+    }
 }
