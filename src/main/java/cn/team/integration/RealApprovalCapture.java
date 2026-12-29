@@ -25,6 +25,7 @@ import cn.team.integration.RealFinancePreview.PushState;
 @Service
 @ConditionalOnProperty(name="integration.real-test.enabled",havingValue="true")
 class RealApprovalCapture {
+    private static final int FINANCE_ERROR_TYPE_LENGTH = 255;
     private final EnterpriseApiClient api;
     private final JdbcTemplate db;
     private final ObjectMapper json;
@@ -321,9 +322,16 @@ class RealApprovalCapture {
     }
 
     private PushResult failed(Exception failure) {
+        String type = failure.getClass().getSimpleName();
+        String message = failure.getMessage();
         LoggerFactory.getLogger(RealApprovalCapture.class)
-                .warn("Finance push failed: {}", failure.getClass().getSimpleName());
-        return new PushResult(PushState.PUSH_FAILED, null, failure.getClass().getSimpleName());
+                .warn("Finance push failed: {}: {}", type, message, failure);
+        String diagnostic = type + ": " + message;
+        int end = Math.min(diagnostic.length(), FINANCE_ERROR_TYPE_LENGTH);
+        if (end < diagnostic.length() && Character.isSurrogatePair(diagnostic.charAt(end - 1), diagnostic.charAt(end))) {
+            end--;
+        }
+        return new PushResult(PushState.PUSH_FAILED, null, diagnostic.substring(0, end));
     }
 
     private void remember(String id, PushResult result) {
@@ -411,7 +419,14 @@ class RealApprovalCapture {
     }
     List<Map<String,Object>> records() {
         var rows=db.queryForList("""
-            SELECT a.instance_id,JSON_UNQUOTE(JSON_EXTRACT(a.raw_payload,'$.serial_number')) serial_no,a.approval_code,a.business_type,a.approval_status,a.updated_at,t.status sync_status,t.last_error,a.raw_payload, f.push_state finance_state, f.document_no finance_document_no, CASE WHEN f.error_type='INVOICE_SKIPPED' THEN f.error_type END finance_invoice_status,f.error_type finance_error_type FROM approval_record a LEFT JOIN sync_task t ON t.task_key=CONCAT('REAL_BUSINESS:',a.instance_id) LEFT JOIN finance_push_status f ON f.instance_id=a.instance_id WHERE a.approval_code IS NOT NULL AND a.business_type<>'PROCUREMENT' AND a.approval_code<>?
+            SELECT a.instance_id,JSON_UNQUOTE(JSON_EXTRACT(a.raw_payload,'$.serial_number')) serial_no,
+                   a.approval_code,a.business_type,a.approval_status,a.updated_at,t.status sync_status,t.last_error,
+                   a.raw_payload,f.push_state finance_state,f.document_no finance_document_no,
+                   CASE WHEN f.error_type='INVOICE_SKIPPED' THEN f.error_type END finance_invoice_status,
+                   CASE WHEN f.push_state='PUSH_FAILED' THEN f.error_type END finance_error_type
+            FROM approval_record a LEFT JOIN sync_task t ON t.task_key=CONCAT('REAL_BUSINESS:',a.instance_id)
+            LEFT JOIN finance_push_status f ON f.instance_id=a.instance_id
+            WHERE a.approval_code IS NOT NULL AND a.business_type<>'PROCUREMENT' AND a.approval_code<>?
             ORDER BY serial_no DESC,a.created_at DESC LIMIT 500
             """, purchaseTemplate);
         for(int i=0;i<rows.size();i++) {

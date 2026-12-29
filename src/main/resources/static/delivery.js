@@ -531,17 +531,14 @@ function renderCommonApprovals() {
   if (finance && (approved || x.finance_state)) {
    const local = financeChecks.get(x.instance_id);
    const status = local?.pending || !x.finance_state || (activeModule === "PAYMENT" && local) ? local :
-    {state:x.finance_state, documentNo:x.finance_document_no, invoiceStatus:x.finance_invoice_status, errorType:x.finance_error_type};
+    {state:x.finance_state, documentNo:x.finance_document_no, invoiceStatus:x.finance_invoice_status,
+     errorType:x.finance_error_type};
    const label = document.createElement("span");
    const documentNo = status?.documentNo || x.finance_document_no;
    label.textContent = status?.pending ? "正在处理…" : financeCheckLabels[status?.state] || "未处理";
    if (activeModule === "PAYMENT" && status?.state === "NO_DOCUMENT") label.textContent = "金蝶未查到对应单据";
    if (status?.invoiceStatus === "INVOICE_SKIPPED") label.textContent += " · 无发票号，已跳过查重";
-   if (status?.state === "PUSH_FAILED" && status?.errorType) {
-    label.title = status.errorType;
-    const detail = String(status.errorType);
-    label.textContent += " · " + (detail.length > 40 ? detail.slice(0, 40) + "…" : detail);
-   }
+   if (status?.state === "PUSH_FAILED" && status.errorType) label.textContent += " · " + status.errorType;
    sync.replaceChildren(label);
    if (documentNo) {
     sync.append(" ");

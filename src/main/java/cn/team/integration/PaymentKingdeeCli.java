@@ -34,8 +34,10 @@ public final class PaymentKingdeeCli {
             var config = json.readTree(Path.of(configFile).toFile());
             String payeeCode = "-".equals(positional.get(3)) ? "" : positional.get(3);
             String billNumber = positional.size() == 6 ? positional.getLast() : null;
-            var payment = new RealPaymentKingdee.Payment(positional.get(0), new BigDecimal(positional.get(1)),
-                    positional.get(2), payeeCode, positional.get(4), billNumber);
+            String instanceCode = positional.get(0);
+            var line = new RealPaymentKingdee.Line(positional.get(2), payeeCode,
+                    new BigDecimal(positional.get(1)), instanceCode + "-1");
+            var payment = new RealPaymentKingdee.Payment(instanceCode, List.of(line), positional.get(4), billNumber);
             var kingdee = new RealPaymentKingdee(null, json);
             if (dryRun) {
                 var save = kingdee.saveRequest(payment, config);

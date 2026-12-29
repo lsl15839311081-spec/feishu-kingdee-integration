@@ -77,6 +77,8 @@ class RealPaymentKingdeeTest {
         assertEquals("PAY-TEST-003-2", second.path("e_remark").textValue());
         assertEquals("bos_user", first.path("e_rectunittype").textValue());
         assertEquals("bd_supplier", second.path("e_rectunittype").textValue());
+        assertEquals("bos_user", first.path("e_asstacttype").textValue());
+        assertEquals("bd_supplier", second.path("e_asstacttype").textValue());
         assertEquals("ID-000010", first.path("e_rectunit_number").textValue());
         assertEquals("Sup-000001", second.path("e_rectunit_number").textValue());
         assertEquals("999", first.path("e_paymenttype_number").textValue());

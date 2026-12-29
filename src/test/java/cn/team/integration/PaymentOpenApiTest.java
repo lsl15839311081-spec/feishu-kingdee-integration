@@ -21,6 +21,10 @@ class PaymentOpenApiTest {
 
     @Test
     void sendsSingleObjectWithPageAndApprovalAmounts() throws Exception {
+        var expectedEntry = json.readTree("""
+                {"seq":1,"e_asstacttype":"bos_user","e_rectunittype":"bos_user","e_appseleamount":"1.00","e_approvedamt":"1.00",
+                 "e_remark":"","e_paymenttype_number":"999","e_localfixture":"LOCAL-PAYEE"}
+                """);
         service(new LocalKingdee()).run(payment, config(), request -> {
             assertTrue(request.path("data").isObject());
             assertEquals(10, request.path("pageSize").asInt());
@@ -30,7 +34,7 @@ class PaymentOpenApiTest {
             assertEquals("1.00", data.path("aprseleamount").textValue());
             assertEquals("100", data.path("applyorg_id").textValue());
             assertEquals("org.test", data.path("applyorg_number").textValue());
-            assertEquals("LOCAL-PAYEE", data.path("entry").path(0).path("e_localfixture").textValue());
+            assertEquals(expectedEntry, data.path("entry").path(0));
         });
     }
 
@@ -59,6 +63,9 @@ class PaymentOpenApiTest {
             assertEquals(NUMBER, data.path("billno").textValue());
             var entry = data.path("entry").path(0);
             assertEquals("bos_user", entry.path("e_rectunittype").textValue());
+            assertEquals("bos_user", entry.path("e_asstacttype").textValue());
+            assertEquals("999", entry.path("e_paymenttype_number").textValue());
+            assertEquals(7, entry.size());
             assertFalse(entry.has("e_localfixture"));
         });
         var second = adapter.run(draft, config, ignored -> {});
@@ -160,7 +167,7 @@ class PaymentOpenApiTest {
 
     private ObjectNode config() throws Exception {
         var config = (ObjectNode) json.readTree("""
-                {"billNumberPrefix":"FKSQ-", "applyCause":"Local fixture",
+                {"billNumberPrefix":"FKSQ-", "applyCause":"Local fixture", "paymentTypeNumber":"999",
                  "payeeBindings":{"bos_user":{"codeField":"e_localfixture"}}}
                 """);
         var ref = (ObjectNode) json.readTree("""
